@@ -552,19 +552,15 @@ func newUpCommand() *cli.Command {
 				Writer:    cmd.Root().Writer,
 			})
 
-			// The interrupt that ended the log stream should also tear down
-			// what up started, mirroring the `down` command.
-			return down(ctx, p, rc, downArgs{
-				Timeout:    cmd.Duration("timeout"),
-				NoDeps:     cmd.Bool("no-deps"),
-				NoNetworks: true,
-				Services:   cmd.Args().Slice(),
-				Workers:    cmd.Root().Int("workers"),
-				Debug:      cmd.Root().Bool("debug"),
-				Scale:      scale,
-				Writer:     cmd.Root().ErrWriter,
-				Reverse:    true,
-				NoHealthd:  !usesHealthd,
+			// The interrupt that ended the log stream should stop the
+			// services but preserve instances, volumes and networks,
+			// matching the behaviour of `docker compose up` on Ctrl-C.
+			return stop(ctx, p, rc, stopArgs{
+				Timeout:  cmd.Duration("timeout"),
+				Services: cmd.Args().Slice(),
+				Workers:  cmd.Root().Int("workers"),
+				Debug:    cmd.Root().Bool("debug"),
+				Writer:   cmd.Root().ErrWriter,
 			})
 		},
 	}

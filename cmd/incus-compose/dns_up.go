@@ -7,9 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/url"
-	"os"
 	"strings"
-	"slices"
 	"time"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
