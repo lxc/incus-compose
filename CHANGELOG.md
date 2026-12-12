@@ -38,6 +38,11 @@ form.
 
 ### Fixed
 
+- ic-dns `--restricted` now checks the certificate Incus actually trusts, and
+  refuses to start when it is not restricted to the requested projects. Incus
+  takes the restriction from the trust token only, so it was never applied at
+  enrollment. (by @tallica)
+
 - `up`, `down` and `logs` now reach scaled service replicas past a gap in the
   numbering (e.g. `web-3` when `web-2` was deleted manually), so a downscale
   reconciles them away and `down` removes them, instead of silently missing
