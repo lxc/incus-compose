@@ -42,6 +42,17 @@ form.
   refuses to start when it is not restricted to the requested projects. Incus
   takes the restriction from the trust token only, so it was never applied at
   enrollment. (by @tallica)
+  
+- A static `ipv4_address` or `ipv6_address` on an `external: true` network that
+  Incus manages no longer needs the network's subnet repeated in the compose
+  file: the gateway is read from the network's own `ipv4.address` /
+  `ipv6.address`. (by @lrdecoder, #311)
+
+- `x-incus-compose.gateway: false` now always means "no default route through
+  this NIC". The NIC gets `ipv4.gateway: none` and `ipv6.gateway: none`, also
+  without a static address and also when the network's gateway is known. Before,
+  such a NIC could still get a default route, and with several networks it was
+  not predictable which NIC provided it. (by @lrdecoder, #311)
 
 - `up`, `down` and `logs` now reach scaled service replicas past a gap in the
   numbering (e.g. `web-3` when `web-2` was deleted manually), so a downscale
