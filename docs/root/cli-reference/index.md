@@ -146,3 +146,20 @@ is reachable through the `incus-compose incus` passthrough, which runs any
 | `pause` / `unpause`          | `pause` / `unpause`          | Incus freeze/unfreeze; no timeout to give.                     |
 | `port`                       | `port`                       | A stopped instance answers too.                                |
 | -                            | `port-forward`               | No docker equivalent: reaches a port that was never published. |
+
+## Shell Completion
+
+`incus-compose completion <shell>` prints a script for `bash`, `zsh`, `fish` or
+`pwsh`. It completes commands, flags, the project's services, directories for
+`--project-directory` and the files for `--file` (both natively, so `~` and
+variables expand), and the incus-protocol remotes for `--remote`, and needs no
+Incus server:
+
+```bash
+# .bashrc and .zshrc
+source <(incus-compose completion bash)
+source <(incus-compose completion zsh)
+
+# fish
+incus-compose completion fish > ~/.config/fish/completions/incus-compose.fish
+```
