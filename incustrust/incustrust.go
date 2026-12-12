@@ -16,8 +16,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +47,13 @@ const enrollTimeout = 30 * time.Second
 // certificate to present, no token to earn one with, and no remote to read
 // either from.
 var ErrNoCredentials = errors.New("no certificate, no trust token and no remote")
+
+// ErrNotRestricted reports that Restricted was asked for and the identity Incus
+// trusts is not confined to Projects. Retrying cannot fix it: the restriction
+// lives in the trust store, not in this client.
+var ErrNotRestricted = errors.New("the certificate Incus trusts is not confined to the requested projects;" +
+	" restrict the trust token (incus config trust add --restricted --projects ...)" +
+	" or the entry (incus config trust edit <fingerprint>)")
 
 // Config is what a binary knows about how to reach Incus. The more explicit an
 // answer is the earlier it is taken, so a mounted certificate is never quietly
@@ -79,12 +88,15 @@ type Config struct {
 	// SecretsDir holds the token file.
 	SecretsDir string
 
-	// Restricted asks Incus for a certificate confined to Projects. Off by
-	// default: a restricted certificate answers NXDOMAIN for everything else,
-	// which is indistinguishable from correct isolation.
+	// Restricted requires the trusted certificate to be restricted, and Connect
+	// refuses one that is not. Incus takes the restriction from the trust token,
+	// so that is where it is set. Off by default: a restricted certificate
+	// answers NXDOMAIN for everything else, which is indistinguishable from
+	// correct isolation.
 	Restricted bool
 
-	// Projects is what a restricted certificate is confined to. Ignored unless
+	// Projects are those the trusted certificate is required to be allowed;
+	// more are fine. Empty requires only the restriction. Ignored unless
 	// Restricted.
 	Projects []string
 
@@ -110,8 +122,51 @@ func (c Config) agent() string {
 
 // Connect returns a connection ready to use, enrolling on first run. Nothing is
 // dialed except by enrollment, which is the one call here that proves the
-// endpoint is reachable and that we are trusted.
+// endpoint is reachable and that we are trusted, and, with Restricted, the check
+// of the trusted entry, which fails with ErrNotRestricted.
 func Connect(ctx context.Context, cfg Config) (*iclient.Connection, error) {
+	conn, err := connect(ctx, cfg)
+	if err != nil || !cfg.Restricted {
+		return conn, err
+	}
+
+	server, _, err := conn.GetServer(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// The same rule as client.GlobalClient: auth_user_name names the trust
+	// entry that let a TLS client in, its own or that of the CA that issued it.
+	// One trusted through core.trust_ca_certificates has none, and is not
+	// restricted.
+	if server.AuthUserMethod != incusapi.AuthenticationMethodTLS {
+		return nil, fmt.Errorf("authenticated by %s, which has no trust entry to check: %w", server.AuthUserMethod, ErrNotRestricted)
+	}
+
+	entry, err := conn.GetCertificate(ctx, server.AuthUserName)
+	if incusapi.StatusErrorCheck(err, http.StatusNotFound) {
+		return nil, fmt.Errorf("%s is trusted through core.trust_ca_certificates, with no trust entry to restrict it;"+
+			" add one (incus config trust add-certificate --restricted --projects ... <cert>): %w",
+			server.AuthUserName, ErrNotRestricted)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	missing := slices.ContainsFunc(cfg.Projects, func(p string) bool {
+		return !slices.Contains(entry.Projects, p)
+	})
+	if !entry.Restricted || missing {
+		return nil, fmt.Errorf("trust entry %s has restricted=%t, projects=%v; required %v: %w",
+			server.AuthUserName, entry.Restricted, entry.Projects, cfg.Projects, ErrNotRestricted)
+	}
+
+	return conn, nil
+}
+
+// connect obtains the connection, from the most explicit configuration first.
+func connect(ctx context.Context, cfg Config) (*iclient.Connection, error) {
 	// An explicit pair is already trusted. Nothing to redeem, nothing to write.
 	if cfg.ClientCert != "" || cfg.ClientKey != "" {
 		if cfg.ClientCert == "" || cfg.ClientKey == "" {
@@ -174,21 +229,15 @@ func Enroll(ctx context.Context, cfg Config, token string) (*iclient.Connection,
 		return nil, err
 	}
 
-	post := incusapi.CertificatesPost{
-		CertificatePut: incusapi.CertificatePut{Name: cfg.Name},
-		TrustToken:     token,
-	}
-
-	// A restricted certificate needs the list it is restricted to.
-	if cfg.Restricted && len(cfg.Projects) > 0 {
-		post.Restricted = true
-		post.Projects = cfg.Projects
-	}
-
 	enrollCtx, cancel := context.WithTimeout(ctx, enrollTimeout)
 	defer cancel()
 
-	err = conn.CreateCertificate(enrollCtx, post)
+	// No Restricted or Projects: redeeming a token, Incus takes everything but
+	// the certificate from the token and ignores the rest of the request.
+	err = conn.CreateCertificate(enrollCtx, incusapi.CertificatesPost{
+		CertificatePut: incusapi.CertificatePut{Name: cfg.Name},
+		TrustToken:     token,
+	})
 	// Already in the trust store is a success: the pair just generated is the
 	// one the daemon has.
 	if err != nil && !trusted(err) {

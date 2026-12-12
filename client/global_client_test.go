@@ -123,20 +123,11 @@ func TestDetectOVNMatchesProbe(t *testing.T) {
 	require.Equal(t, createErr == nil, got, "probe error: %v", createErr)
 }
 
-// restrictedTestClient enrolls a certificate restricted to projects and
-// returns a connected client using it, next to the admin client gc.
-func restrictedTestClient(ctx context.Context, t *testing.T, gc *GlobalClient, projects []string) *GlobalClient {
+// testTrustToken mints a trust token, restricted to projects when restricted,
+// and deletes the entry it is redeemed into when the test ends. It returns the
+// entry's name and the token.
+func testTrustToken(ctx context.Context, t *testing.T, conn *iclient.Connection, restricted bool, projects []string) (string, string) {
 	t.Helper()
-
-	if !gc.IsRemote() {
-		t.Skip("a restricted certificate needs an https remote")
-	}
-
-	conn, err := gc.Connection()
-	require.NoError(t, err)
-
-	info, err := conn.GetConnectionInfo(ctx)
-	require.NoError(t, err)
 
 	name := "ic-test-restricted-" + strings.ToLower(shared.RandString(12))
 
@@ -159,7 +150,7 @@ func restrictedTestClient(ctx context.Context, t *testing.T, gc *GlobalClient, p
 		CertificatePut: incusApi.CertificatePut{
 			Name:       name,
 			Type:       "client",
-			Restricted: true,
+			Restricted: restricted,
 			Projects:   projects,
 		},
 		Token: true,
@@ -173,20 +164,109 @@ func restrictedTestClient(ctx context.Context, t *testing.T, gc *GlobalClient, p
 	token, err := opAPI.ToCertificateAddToken()
 	require.NoError(t, err)
 
+	return name, token.String()
+}
+
+// restrictedTestClient enrolls a certificate restricted to projects and
+// returns a connected client using it, next to the admin client gc.
+func restrictedTestClient(ctx context.Context, t *testing.T, gc *GlobalClient, projects []string) *GlobalClient {
+	t.Helper()
+
+	if !gc.IsRemote() {
+		t.Skip("a restricted certificate needs an https remote")
+	}
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	info, err := conn.GetConnectionInfo(ctx)
+	require.NoError(t, err)
+
+	name, token := testTrustToken(ctx, t, conn, true, projects)
+
 	restricted, err := incustrust.Enroll(ctx, incustrust.Config{
 		Name:              name,
 		URL:               info.URL,
 		ServerFingerprint: info.CertificateFingerprint,
 		DataDir:           t.TempDir(),
-		Restricted:        true,
-		Projects:          projects,
-	}, token.String())
+	}, token)
 	require.NoError(t, err)
 
 	rc := New(ctx, ClientProvideConnection(restricted), ClientCacheProject(gc.imageCache.IncusProject()))
 	require.NoError(t, rc.Connect())
 
 	return rc
+}
+
+// TestConnectRestrictedTrustEntry holds incustrust.Connect's Restricted to the
+// entry Incus trusts: Incus takes the restriction from the token and ignores
+// what the client asks for, so an unrestricted token used to connect as an
+// administrator under Restricted.
+func TestConnectRestrictedTrustEntry(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := testContext(t)
+
+	gc, err := NewTestClient(ctx)
+	require.NoError(t, err)
+
+	if !gc.IsRemote() {
+		t.Skip("a client certificate needs an https remote")
+	}
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	info, err := conn.GetConnectionInfo(ctx)
+	require.NoError(t, err)
+
+	p, q := gc.imageCache.IncusProject(), "default"
+
+	tests := []struct {
+		name            string
+		tokenRestricted bool
+		tokenProjects   []string
+		projects        []string
+		wantErr         bool
+	}{
+		{"unrestricted token", false, nil, []string{p}, true},
+		{"restricted to the projects", true, []string{p}, []string{p}, false},
+		{"a project missing", true, []string{p}, []string{p, q}, true},
+		{"restricted to more", true, []string{p, q}, []string{p}, false},
+		{"no projects required", true, []string{p}, nil, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			name, token := testTrustToken(ctx, t, conn, tt.tokenRestricted, tt.tokenProjects)
+			cfg := incustrust.Config{
+				Name:              name,
+				URL:               info.URL,
+				ServerFingerprint: info.CertificateFingerprint,
+				Token:             token,
+				DataDir:           t.TempDir(),
+				Restricted:        true,
+				Projects:          tt.projects,
+			}
+
+			_, err := incustrust.Connect(ctx, cfg)
+			if !tt.wantErr {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, incustrust.ErrNotRestricted)
+
+			// The pair was persisted before the check, and the next run, which
+			// connects with it and has no token left, is checked the same way.
+			cfg.Token = ""
+			_, err = incustrust.Connect(ctx, cfg)
+			require.ErrorIs(t, err, incustrust.ErrNotRestricted)
+		})
+	}
 }
 
 // TestConnectRestrictedCertificate is a regression test for #127: a

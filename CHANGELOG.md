@@ -38,6 +38,11 @@ form.
 
 ### Fixed
 
+- ic-dns `--restricted` now checks the certificate Incus actually trusts, and
+  refuses to start when it is not restricted to the requested projects. Incus
+  takes the restriction from the trust token only, so it was never applied at
+  enrollment. (by @tallica)
+  
 - A static `ipv4_address` or `ipv6_address` on an `external: true` network that
   Incus manages no longer needs the network's subnet repeated in the compose
   file: the gateway is read from the network's own `ipv4.address` /
