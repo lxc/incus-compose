@@ -186,7 +186,22 @@ newer version matching the current OS and architecture. If a newer version is
 found, the binary is replaced in-place. If you are already on the latest
 version, no action is taken.
 
+The download is verified: the archive's sha256 has to match the release's
+`checksums.txt`, and the binary is replaced only after it does. A release
+without `checksums.txt`, or one whose archive does not match it, is refused and
+the binary stays as it is. GitHub attestations cover every file listed in
+`checksums.txt`, for anyone who wants provenance on top of integrity:
+
+```bash
+gh attestation verify incus-compose_<version>_<os>_<arch>.tar.gz --repo lxc/incus-compose
+```
+
+A `GITHUB_TOKEN` in the environment raises the 60 requests per hour GitHub
+grants unauthenticated callers.
+
 _Changed v1.0.0: the `--drafts` option has been added_
+
+_Changed v1.5.0: the download is verified against the release's `checksums.txt`_
 
 ## Environment variables
 
