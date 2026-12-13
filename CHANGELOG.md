@@ -63,7 +63,13 @@ form.
 - `version`, `config` and `incus` no longer need a reachable Incus remote; the
   lookup that was meant to skip the connection never matched, so an unreachable
   remote failed them before they ran. (by @jochumdev)
-  
+
+- `exec`, `cp`, `port`, `events`, `top` and `incus` act on the remote they were
+  given: the proxied `incus` is now passed the remote as `INCUS_REMOTE`, which
+  `--remote` on its own never set, so they ran against the default remote.
+  `INCUS_REMOTE` still takes precedence over `--remote`, because the child
+  inherits it. (by @jochumdev)
+
 - A static `ipv4_address` or `ipv6_address` on an `external: true` network that
   Incus manages no longer needs the network's subnet repeated in the compose
   file: the gateway is read from the network's own `ipv4.address` /

@@ -146,7 +146,7 @@ func newCpCommand() *cli.Command {
 				return err
 			}
 
-			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, []string{"INCUS_PROJECT=" + c.IncusProject()}, iArgs...)
+			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(cmd), []string{"INCUS_PROJECT=" + c.IncusProject()}, iArgs...)
 		},
 	}
 }

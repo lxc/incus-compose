@@ -69,7 +69,7 @@ func newEventsCommand() *cli.Command {
 				iArgs = append(iArgs, "--type", t)
 			}
 
-			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)
+			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(cmd), []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)
 		},
 	}
 }

@@ -29,7 +29,7 @@ func newIncusCommand() *cli.Command {
 
 			incusProject := client.SanitizeProjectName(p.Name)
 
-			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, []string{"INCUS_PROJECT=" + incusProject}, cmd.Args().Slice()...)
+			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(cmd), []string{"INCUS_PROJECT=" + incusProject}, cmd.Args().Slice()...)
 		},
 	}
 }
