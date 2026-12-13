@@ -315,15 +315,15 @@ Every flag has a matching environment variable:
 
 ### Connecting To Incus
 
-| Flag                             | Env                                             | Default              | Description                                                |
-| -------------------------------- | ----------------------------------------------- | -------------------- | ---------------------------------------------------------- |
-| `--incus`                        | `INCUS_COMPOSE_DNS_INCUS`                       |                      | URL of the Incus API                                       |
-| `--token`                        | `INCUS_COMPOSE_DNS_TOKEN`                       |                      | One-time trust token                                       |
-| `--data-dir`                     | `INCUS_COMPOSE_DNS_DATA_DIR`                    | `/var/lib/dns-incus` | Persistent directory for certificates and cold-start state |
-| `--secrets-dir`                  | `INCUS_COMPOSE_DNS_SECRETS_DIR`                 | `/run/secrets`       | Directory holding trust tokens                             |
-| `--client-cert` / `--client-key` | `INCUS_COMPOSE_DNS_CLIENT_CERT` / `_KEY`        |                      | Client certificate and key for authentication              |
-| `--restricted`                   | `INCUS_COMPOSE_DNS_RESTRICTED`                  | `false`              | Enroll confined to `--project`                             |
-| `--remote` / `--use-remote`      | `INCUS_REMOTE` / `INCUS_COMPOSE_DNS_USE_REMOTE` |                      | Connect using an existing remote from Incus CLI config     |
+| Flag                             | Env                                             | Default              | Description                                                                              |
+| -------------------------------- | ----------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------- |
+| `--incus`                        | `INCUS_COMPOSE_DNS_INCUS`                       |                      | URL of the Incus API                                                                     |
+| `--token`                        | `INCUS_COMPOSE_DNS_TOKEN`                       |                      | One-time trust token                                                                     |
+| `--data-dir`                     | `INCUS_COMPOSE_DNS_DATA_DIR`                    | `/var/lib/dns-incus` | Persistent directory for certificates and cold-start state                               |
+| `--secrets-dir`                  | `INCUS_COMPOSE_DNS_SECRETS_DIR`                 | `/run/secrets`       | Directory holding trust tokens                                                           |
+| `--client-cert` / `--client-key` | `INCUS_COMPOSE_DNS_CLIENT_CERT` / `_KEY`        |                      | Client certificate and key for authentication                                            |
+| `--restricted`                   | `INCUS_COMPOSE_DNS_RESTRICTED`                  | `false`              | Require a certificate confined to `--project`; the restriction is set on the trust token |
+| `--remote` / `--use-remote`      | `INCUS_REMOTE` / `INCUS_COMPOSE_DNS_USE_REMOTE` |                      | Connect using an existing remote from Incus CLI config                                   |
 
 ### Choosing What To Serve
 
