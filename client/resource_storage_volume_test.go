@@ -89,10 +89,10 @@ func TestStorageVolumeExternal_IncusName(t *testing.T) {
 			want:   "ext-" + strings.Repeat("a", MaxIncusNameLen),
 		},
 		{
-			name:   "the override name is ignored unless external",
+			name:   "a managed volume keeps the vol- prefix on its override name",
 			volume: "managed",
 			config: &StorageVolumeConfig{OverrideName: "family-photos"},
-			want:   "vol-managed",
+			want:   "vol-family-photos",
 		},
 	}
 

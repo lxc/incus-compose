@@ -45,6 +45,11 @@ form.
 
 ### Fixed
 
+- A volume named with the compose `name:` is created under that name instead of
+  its key: `name: photos` on the `data` volume is the Incus volume `vol-photos`,
+  sanitized like a key and still prefixed. An external volume keeps using its
+  `name:` verbatim. (by @jochumdev)
+
 - Secret and config files keep their content when `up` starts their instance a
   second time in the same run, which it does for a recreated instance it meets
   again while that one is not running: the first push drained the content, so
@@ -74,7 +79,7 @@ form.
   refuses to start when it is not restricted to the requested projects. Incus
   takes the restriction from the trust token only, so it was never applied at
   enrollment. (by @tallica)
-  
+
 - `version`, `config` and `incus` no longer need a reachable Incus remote; the
   lookup that was meant to skip the connection never matched, so an unreachable
   remote failed them before they ran. (by @jochumdev)

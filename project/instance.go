@@ -1267,7 +1267,18 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 				prefetch = ""
 			}
 
+			// compose-go fills Name in with the key for an external volume, or
+			// with the `name:` the user wrote. For a managed volume it fills in
+			// <project>_<key> when the user wrote none, which is the only trace
+			// left of the volume having no name of its own.
+			overrideName := volDef.Name
+			if !volDef.External && overrideName == p.Name+"_"+cVol.Source {
+				overrideName = ""
+			}
+
 			volConfig := &client.StorageVolumeConfig{
+				External:      bool(volDef.External),
+				OverrideName:  overrideName,
 				Shifted:       shifted,
 				ImageResource: image,
 				User:          user,
@@ -1275,13 +1286,6 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 				Prefetch:      prefetch,
 				Target:        volTarget,
 				Extensions:    extensions,
-			}
-
-			// compose-go fills Name in with the key for an external volume,
-			// or with the `name:` the user wrote.
-			if volDef.External {
-				volConfig.External = true
-				volConfig.OverrideName = volDef.Name
 			}
 
 			v, err := c.Resource(client.KindStorageVolume, cVol.Source, volConfig)

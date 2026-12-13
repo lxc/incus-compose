@@ -510,12 +510,12 @@ services:
 - **Failure:** If any `post_start` command exits with a non-zero exit code, the
   service startup fails.
 
-| Field         | Type          | Description                                                         |
-| ------------- | ------------- | ------------------------------------------------------------------- |
-| `command`     | string / list | Command to execute inside the started instance                      |
-| `user`        | string        | User / UID to run as, as a service's `user:` resolves it            |
-| `privileged`  | boolean       | Run command as root (`0:0`)                                         |
-| `working_dir` | string        | Working directory                                                   |
-| `environment` | map / list    | Environment variables                                               |
+| Field         | Type          | Description                                              |
+| ------------- | ------------- | -------------------------------------------------------- |
+| `command`     | string / list | Command to execute inside the started instance           |
+| `user`        | string        | User / UID to run as, as a service's `user:` resolves it |
+| `privileged`  | boolean       | Run command as root (`0:0`)                              |
+| `working_dir` | string        | Working directory                                        |
+| `environment` | map / list    | Environment variables                                    |
 
 _Since: v1.4.0_

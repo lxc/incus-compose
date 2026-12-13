@@ -23,6 +23,7 @@ leafwiki_last_author_id: system
   [Extras](/extras#volumes))
 - `x-incus-compose.pool` - select the storage pool for a named volume (see
   [Extras](/extras#volume-pool))
+- `name:` - name the Incus volume instead of after the compose key (see below)
 - `x-incus-compose.seed` - copy a bind mount's source into the instance (see
   [Extras](/extras#volume-seeding))
 - `x-incus-compose.remote` - allow a pass-through bind mount on a remote Incus
@@ -37,6 +38,27 @@ leafwiki_last_author_id: system
 Not supported:
 
 - Volume driver options
+
+## Volume Names
+
+A named volume is created as `vol-` plus its compose key. Set `name:` to choose
+the rest: it is sanitized the way an instance name is, lowercased with
+underscores and special characters turned into hyphens.
+
+```yaml
+services:
+  app:
+    image: docker.io/library/alpine:latest
+    volumes:
+      - photos:/data
+
+volumes:
+  photos:
+    name: family-photos # the Incus volume is vol-family-photos
+```
+
+Everything in a pool shares one namespace, so the `vol-` prefix is kept to tell
+incus-compose volumes from the ones you or something else created there.
 
 ## External Volumes
 

@@ -272,10 +272,11 @@ Then update `x-incus-compose.pool` in your compose file and run
 `incus-compose up --recreate` to reattach.
 
 Volumes are stored with a `vol-` prefix. Long names are hashed, so
-`my-very-long-volume-name` may become `vol-a1b2c3d4...`. An
+`my-very-long-volume-name` may become `vol-a1b2c3d4...`. A volume's `name:`
+replaces the compose key under that prefix, see
+[Volume Names](/compose-compatibility/volumes#volume-names). An
 [external volume](/compose-compatibility/volumes#external-volumes) keeps its own
-name. Use
-`incus storage volume list` to find the actual name before moving:
+name. Use `incus storage volume list` to find the actual name before moving:
 
 ```bash
 incus-compose incus storage volume list default
