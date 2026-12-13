@@ -3,6 +3,7 @@ package project
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -880,6 +881,14 @@ func TestInstanceSecrets(t *testing.T) {
 		require.Equal(t, "db_pw", secrets[0].Target)
 		// An unset owner falls back to the image's oci.uid/oci.gid.
 		assert.Nil(t, secrets[0].Owner)
+
+		// A start closes the reader after pushing it, and the next start in the
+		// same process reads it again.
+		require.NoError(t, secrets[0].Content.Close())
+
+		content, err := io.ReadAll(secrets[0].Content)
+		require.NoError(t, err)
+		assert.Equal(t, "s3cr3t", string(content))
 	})
 
 	t.Run("environment source", func(t *testing.T) {
@@ -930,6 +939,13 @@ func TestInstanceConfigs(t *testing.T) {
 		require.Len(t, configs, 1)
 		require.Equal(t, "/etc/app.conf", configs[0].Target)
 		assert.Nil(t, configs[0].Owner)
+
+		// The same content is pushed again after a start closed it.
+		require.NoError(t, configs[0].Content.Close())
+
+		content, err := io.ReadAll(configs[0].Content)
+		require.NoError(t, err)
+		assert.Equal(t, "config-value", string(content))
 	})
 
 	t.Run("content source", func(t *testing.T) {
@@ -3012,6 +3028,10 @@ func TestServiceToInstancePreStart(t *testing.T) {
 		assert.Equal(t, "pre_start", runner.Config.Extensions["user.incus-compose.hook"])
 		assert.Equal(t, "0", runner.Config.Extensions["user.incus-compose.hook.index"])
 
+		// The hook's own hash, so a kept runner is replaced when it changes.
+		assert.Regexp(t, `^v1:[0-9a-f]{64}$`, runner.Config.ConfigHash)
+		assert.NotEqual(t, inst1.Config.ConfigHash, runner.Config.ConfigHash)
+
 		// Runner is only in PreRun, not in returned resources
 		assert.NotContains(t, res1, runner)
 
@@ -3200,9 +3220,12 @@ func TestServiceToInstancePostStart(t *testing.T) {
 	assert.Equal(t, "override", hook.Environment["CLASH"])
 	assert.Equal(t, "extra", hook.Environment["EXTRA"])
 
-	t.Run("rejects user mismatch for unprivileged hook", func(t *testing.T) {
+	t.Run("passes the hook's own user through", func(t *testing.T) {
 		t.Parallel()
-		badService := types.ServiceConfig{
+		// A client of its own: the resource cache is keyed by kind and name,
+		// so `web` would otherwise be the instance the outer test made.
+		otherClient := client.NewOfflineClient(t.Context(), "test")
+		otherService := types.ServiceConfig{
 			Name: "web",
 			ContainerSpec: types.ContainerSpec{
 				Image: "docker.io/nginx:alpine",
@@ -3211,14 +3234,15 @@ func TestServiceToInstancePostStart(t *testing.T) {
 			PostStart: []types.ServiceHook{
 				{
 					Command: types.ShellCommand{"whoami"},
-					User:    "2000",
+					User:    "root:wheel",
 				},
 			},
 		}
-		badProj := &types.Project{Services: types.Services{"web": badService}}
-		_, _, err := serviceToInstance(c, badProj, "web", &ResourcesOptions{}, 1, 1)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), `post_start user "2000" does not match service user "1000"`)
+		otherProj := &types.Project{Services: types.Services{"web": otherService}}
+		inst, _, err := serviceToInstance(otherClient, otherProj, "web", &ResourcesOptions{}, 1, 1)
+		require.NoError(t, err)
+		require.Len(t, inst.Config.PostRun, 1)
+		assert.Equal(t, "root:wheel", inst.Config.PostRun[0].User)
 	})
 }
 

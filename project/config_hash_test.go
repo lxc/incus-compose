@@ -120,3 +120,67 @@ func TestServiceConfigHash(t *testing.T) {
 		require.NotNil(t, s.Deploy.Replicas)
 	})
 }
+
+func hashTestHook() types.PreStartHook {
+	value := "init"
+
+	return types.PreStartHook{
+		ContainerSpec: types.ContainerSpec{
+			Image:      "docker.io/alpine:edge",
+			Command:    types.ShellCommand{"sh", "-c", "id"},
+			User:       "root:wheel",
+			WorkingDir: "/app",
+			Environment: types.MappingWithEquals{
+				"FOO": &value,
+			},
+		},
+	}
+}
+
+func TestPreStartConfigHash(t *testing.T) {
+	t.Parallel()
+
+	base, err := preStartConfigHash(hashTestHook())
+	require.NoError(t, err)
+	assert.Regexp(t, `^v1:[0-9a-f]{64}$`, base)
+
+	t.Run("stable", func(t *testing.T) {
+		t.Parallel()
+
+		again, err := preStartConfigHash(hashTestHook())
+		require.NoError(t, err)
+		assert.Equal(t, base, again)
+	})
+
+	t.Run("changes", func(t *testing.T) {
+		t.Parallel()
+
+		tests := map[string]func(*types.PreStartHook){
+			"user":       func(h *types.PreStartHook) { h.User = "0" },
+			"command":    func(h *types.PreStartHook) { h.Command = types.ShellCommand{"sh", "-c", "true"} },
+			"image":      func(h *types.PreStartHook) { h.Image = "docker.io/busybox:latest" },
+			"privileged": func(h *types.PreStartHook) { h.Privileged = true },
+			"working_dir": func(h *types.PreStartHook) {
+				h.WorkingDir = "/srv"
+			},
+			"per_replica": func(h *types.PreStartHook) { h.PerReplica = true },
+			"environment": func(h *types.PreStartHook) {
+				other := "x"
+				h.Environment["FOO"] = &other
+			},
+		}
+
+		for name, mutate := range tests {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				hook := hashTestHook()
+				mutate(&hook)
+
+				hash, err := preStartConfigHash(hook)
+				require.NoError(t, err)
+				assert.NotEqual(t, base, hash)
+			})
+		}
+	})
+}

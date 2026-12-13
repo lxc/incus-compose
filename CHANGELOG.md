@@ -45,6 +45,21 @@ form.
 
 ### Fixed
 
+- Secret and config files keep their content when `up` starts their instance a
+  second time in the same run, which it does for a recreated instance it meets
+  again while that one is not running: the first push drained the content, so
+  the file was truncated to empty and a service like mariadb came up without its
+  passwords. (by @jochumdev)
+
+- A `post_start` hook runs as the user it names, `user: "0"` and
+  `user: "root:wheel"` included, like a service's own `user:` does, instead of
+  being refused unless it matched the instance's user. `privileged: true` still
+  runs it as root. (by @jochumdev)
+
+- A `pre_start` runner kept from a failed hook is rebuilt when the hook changed,
+  instead of being re-run with the image and user it was created from, so an
+  edited `user:` on the hook takes effect. (by @jochumdev)
+
 - A network with an IPv6 address is created again on OVN: `ipv6.dhcp.ranges` and
   `ipv6.dhcp.stateful` are now only added to a bridge network, because OVN
   rejects the range option and failed the whole network creation. OVN networks

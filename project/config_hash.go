@@ -43,3 +43,17 @@ func ServiceConfigHash(service types.ServiceConfig) (string, error) {
 	// Bump the prefix only when the canonical form changes.
 	return "v1:" + hex.EncodeToString(sum[:]), nil
 }
+
+// preStartConfigHash returns the hash of what a pre_start runner is created
+// from. The hook carries the whole specification, the service's own container
+// attributes included, since the loader materializes the inheritance.
+func preStartConfigHash(hook types.PreStartHook) (string, error) {
+	out, err := yaml.Marshal(hook)
+	if err != nil {
+		return "", err
+	}
+
+	sum := sha256.Sum256(out)
+
+	return "v1:" + hex.EncodeToString(sum[:]), nil
+}

@@ -779,12 +779,15 @@ func (r *Instance) create(ctx context.Context, opts ...Option) error {
 		config["oci.cwd"] = r.Config.WorkingDir
 	}
 
-	// Store UID/GID.
+	// Store UID/GID. An explicit compose `user:` always wins over the
+	// image's own: a named image user lands as 0 in imageState while the
+	// created instance resolves it against the image's /etc/passwd, so
+	// imageState alone cannot tell "same" from "overridden to 0".
 	if !image.NativeIncus() {
-		if owner.UID != imageState.UID {
+		if r.Config.User != "" || owner.UID != imageState.UID {
 			config["oci.uid"] = strconv.FormatUint(owner.UID, 10)
 		}
-		if owner.GID != imageState.GID {
+		if r.Config.User != "" || owner.GID != imageState.GID {
 			config["oci.gid"] = strconv.FormatUint(owner.GID, 10)
 		}
 	}
@@ -1168,48 +1171,42 @@ func (r *Instance) execPostRun(ctx context.Context, hook PostRunHook) error {
 		Cwd:         hook.WorkingDir,
 		Environment: hook.Environment,
 	}
-	if hook.Privileged {
-		post.User = 0
-		post.Group = 0
-	} else {
-		state := r.State()
-		post.User = uint32(state.UID)
-		post.Group = uint32(state.GID)
+	state := r.State()
+	post.User = uint32(state.UID)
+	post.Group = uint32(state.GID)
 
-		if hook.User != "" && hook.User != r.Config.User {
-			name, group, hasGroup := strings.Cut(hook.User, ":")
-			uid, uidErr := strconv.ParseUint(name, 10, 32)
-			gid, gidErr := strconv.ParseUint(group, 10, 32)
-
-			matched := false
-			if uidErr == nil && (!hasGroup || gidErr == nil) {
-				if uid == state.UID && (!hasGroup || gid == state.GID) {
-					matched = true
-				}
-			} else if (name == "root" || (uidErr == nil && uid == 0)) && state.UID == 0 &&
-				(!hasGroup || group == "root" || ((gidErr == nil && gid == 0) && state.GID == 0)) {
-				matched = true
-			} else {
-				image := r.image
-				if image == nil && r.Config.Image != "" {
-					imageRes, err := r.client.Resource(KindImage, r.Config.Image, &ImageConfig{})
-					if err == nil {
-						image, _ = imageRes.(*Image)
-					}
-				}
-
-				if image != nil {
-					owner, err := image.ResolveUser(ctx, hook.User)
-					if err == nil && owner.UID == state.UID && (!hasGroup || owner.GID == state.GID) {
-						matched = true
-					}
-				}
+	switch {
+	case hook.User != "" && hook.User != r.Config.User:
+		// The hook runs as the user it names, as a normal container's `user:`
+		// does, and the image resolves the names of either form.
+		image := r.image
+		if image == nil && r.Config.Image != "" {
+			imageRes, err := r.client.Resource(KindImage, r.Config.Image, &ImageConfig{})
+			if err != nil {
+				return err
 			}
 
-			if !matched {
-				return fmt.Errorf("user %q does not match instance user", hook.User)
+			var ok bool
+			image, ok = imageRes.(*Image)
+			if !ok {
+				return ErrUnknownResource.WithText("image " + r.Config.Image)
 			}
 		}
+
+		if image == nil {
+			return fmt.Errorf("resolving user %q: no image to resolve it against", hook.User)
+		}
+
+		owner, err := image.ResolveUser(ctx, hook.User)
+		if err != nil {
+			return err
+		}
+
+		post.User = uint32(owner.UID)
+		post.Group = uint32(owner.GID)
+	case hook.Privileged:
+		post.User = 0
+		post.Group = 0
 	}
 
 	updates, err := conn.ExecInstance(ctx, r.client.incusProject, r.IncusName(), post, &iclient.InstanceExecArgs{
@@ -1275,6 +1272,21 @@ func (r *Instance) Run(ctx context.Context, opts ...Option) error {
 	err = r.Ensure(ctx, OptionCreate(), OptionNoHealthd())
 	if err != nil {
 		return fmt.Errorf("ensuring runner %q: %w", r.Name(), err)
+	}
+
+	// A runner a failed hook left behind still has the spec it was created
+	// from, so a hook that has changed since replaces it rather than re-running
+	// the old container with its image and user.
+	if r.ConfigChanged() {
+		err = RunAction(ctx, r, ActionDelete, OptionForce(), OptionNoHealthd())
+		if err != nil {
+			return fmt.Errorf("replacing runner %q: %w", r.Name(), err)
+		}
+
+		err = r.Ensure(ctx, OptionCreate(), OptionNoHealthd())
+		if err != nil {
+			return fmt.Errorf("ensuring runner %q: %w", r.Name(), err)
+		}
 	}
 
 	startOpts := append(slices.Clone(opts), OptionNoHealthd())
@@ -1935,6 +1947,13 @@ func (r *Instance) pushFile(sftpConn *sftp.Client, file InstanceFile) error {
 		file.Content = fp
 	}
 
+	// An instance starting a second time in one process pushes its files
+	// again: the reader is drained by the first push and would truncate.
+	_, err := file.Content.Seek(0, io.SeekStart)
+	if err != nil {
+		return ErrCreate.Wrap(err)
+	}
+
 	// Resolve ownership: no owner falls back to the instance's oci.uid/oci.gid.
 	owner := file.Owner
 	if owner == nil {
@@ -1979,7 +1998,7 @@ func (r *Instance) pushFile(sftpConn *sftp.Client, file InstanceFile) error {
 		Type:    "file",
 	}
 
-	err := sftpCreateFile(r.client, sftpConn, file.Target, args, true)
+	err = sftpCreateFile(r.client, sftpConn, file.Target, args, true)
 	if err != nil {
 		return ErrCreate.Wrap(err)
 	}
