@@ -51,6 +51,11 @@ form.
 
 ### Fixed
 
+- A volume named with the compose `name:` is created under that name instead of
+  its key: `name: photos` on the `data` volume is the Incus volume `vol-photos`,
+  sanitized like a key and still prefixed. An external volume keeps using its
+  `name:` verbatim. (by @jochumdev)
+
 - Secret and config files keep their content when `up` starts their instance a
   second time in the same run, which it does for a recreated instance it meets
   again while that one is not running: the first push drained the content, so

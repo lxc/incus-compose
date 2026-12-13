@@ -2658,6 +2658,59 @@ func TestInstanceVolumeDevices(t *testing.T) {
 		assert.Equal(t, "fast", devices[0].Config.Disk.StorageVolumeConfig.Pool)
 	})
 
+	// compose-go fills Name in, so these fill it in the way the loader would.
+	t.Run("volume named by the compose file", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name         string
+			source       string
+			volume       types.VolumeConfig
+			wantName     string
+			wantExternal bool
+		}{
+			{
+				name:     "a managed volume takes the name: the file gives it",
+				source:   "managed",
+				volume:   types.VolumeConfig{Name: "family-photos"},
+				wantName: "vol-family-photos",
+			},
+			{
+				name:     "a managed volume without one is named after its key",
+				source:   "unnamed",
+				volume:   types.VolumeConfig{Name: "test_unnamed"},
+				wantName: "vol-unnamed",
+			},
+			{
+				name:         "an external volume keeps the name: verbatim",
+				source:       "photos",
+				volume:       types.VolumeConfig{External: true, Name: "family-photos"},
+				wantName:     "family-photos",
+				wantExternal: true,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				p := &types.Project{Name: "test", Volumes: types.Volumes{tt.source: tt.volume}}
+				service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+					Volumes: []types.ServiceVolumeConfig{
+						{Type: "volume", Source: tt.source, Target: "/data"},
+					},
+				}}
+
+				devices, _, resources, err := instanceVolumeDevices(c, p, service, nil, "", "")
+				require.NoError(t, err)
+				require.Len(t, devices, 1)
+				require.Len(t, resources, 1)
+				assert.Equal(t, tt.wantName, resources[0].IncusName())
+				assert.Equal(t, tt.wantExternal, devices[0].Config.Disk.StorageVolumeConfig.External)
+			})
+		}
+	})
+
 	// Requires go1.27
 	// compose-go sets Name, so these fill it in the way the loader would.
 	// volumeTests := []struct {

@@ -54,8 +54,10 @@ type StorageVolumeConfig struct {
 	// already exist, is used under its own name, and is never deleted.
 	External bool
 
-	// OverrideName is the Incus name of an external volume. Empty means the
-	// resource name. Ignored unless External is set.
+	// OverrideName is the name the volume is used under when the compose file
+	// names it. An external volume keeps it verbatim; a managed one is still
+	// prefixed and sanitized like the resource name. Empty means the resource
+	// name.
 	OverrideName string
 
 	// Extensions contains additional volume configuration options.
@@ -129,6 +131,8 @@ func newStorageVolume(c *Client, name string, configGetter Config) (*StorageVolu
 		vol.incusName = config.OverrideName
 	case config.External:
 		vol.incusName = name
+	case config.OverrideName != "":
+		vol.incusName = "vol-" + SanitizeIncusName(config.OverrideName, MaxIncusNameLen-4)
 	default:
 		vol.incusName = "vol-" + SanitizeIncusName(name, MaxIncusNameLen-4)
 	}
