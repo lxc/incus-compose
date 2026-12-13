@@ -717,6 +717,23 @@ func instanceImage(c *client.Client, service types.ServiceConfig) (client.Resour
 	return image, errs
 }
 
+// withPrefix completes a bare address with the network's prefix, leaving it
+// untouched when the network has no address to take one from.
+func withPrefix(address, networkAddress string) string {
+	if address == "" || strings.Contains(address, "/") {
+		return address
+	}
+
+	_, network, err := net.ParseCIDR(networkAddress)
+	if err != nil {
+		return address
+	}
+
+	ones, _ := network.Mask.Size()
+
+	return fmt.Sprintf("%s/%d", address, ones)
+}
+
 // instanceNetworkDevices builds the NIC devices (eth0, eth1, ...) for a service's
 // networks along with the network resources they reference.
 func instanceNetworkDevices(c *client.Client, p *types.Project, service types.ServiceConfig, instanceName string, opts ...*ResourcesOptions) ([]client.InstanceDevice, []client.Resource, error) {
@@ -822,6 +839,11 @@ func instanceNetworkDevices(c *client.Client, p *types.Project, service types.Se
 			ipv6Address = sNet.Ipv6Address
 			macAddress = sNet.MacAddress
 		}
+
+		// Incus applies a gateway on a NIC only next to a CIDR address, while
+		// compose spells a static address as a bare IP.
+		ipv4Address = withPrefix(ipv4Address, netConfig.Extensions["ipv4.address"])
+		ipv6Address = withPrefix(ipv6Address, netConfig.Extensions["ipv6.address"])
 
 		if macAddress == "" && name == primaryNetwork {
 			macAddress = service.MacAddress

@@ -180,6 +180,9 @@ var (
 	// ErrNotEnsured indicates an operation requires the resource to be ensured first.
 	ErrNotEnsured = NewError("resource not ensured").WithSeverity(SeverityWarn)
 
+	// ErrNotExternal indicates an operation requires an external network.
+	ErrNotExternal = NewError("network is not external")
+
 	// ErrImageRequired indicates an instance requires an image.
 	ErrImageRequired = NewError("instances without an image are not yet supported")
 

@@ -94,24 +94,29 @@ func TestNetworkCreateConfig(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		netType    string
 		extensions map[string]string
 		want       map[string]string
 	}{
 		{
-			name: "empty",
+			name:    "empty",
+			netType: "bridge",
 		},
 		{
 			name:       "auto addresses are left to incus",
+			netType:    "bridge",
 			extensions: map[string]string{"ipv4.address": "auto", "ipv6.address": "auto"},
 			want:       map[string]string{"ipv4.address": "auto", "ipv6.address": "auto"},
 		},
 		{
 			name:       "explicit IPv4 gets DHCP range",
+			netType:    "bridge",
 			extensions: map[string]string{"ipv4.address": "10.200.0.1/24"},
 			want:       map[string]string{"ipv4.address": "10.200.0.1/24", "ipv4.dhcp.ranges": "10.200.0.64-10.200.0.254"},
 		},
 		{
-			name:       "explicit IPv6 gets DHCP range and stateful DHCP",
+			name:       "explicit IPv6 gets DHCP range and stateful DHCP on a bridge",
+			netType:    "bridge",
 			extensions: map[string]string{"ipv6.address": "fd42:1::1/64"},
 			want: map[string]string{
 				"ipv6.address":       "fd42:1::1/64",
@@ -120,7 +125,14 @@ func TestNetworkCreateConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "existing ranges are preserved",
+			name:       "explicit IPv6 on ovn keeps no DHCPv6 range, which only a bridge accepts",
+			netType:    "ovn",
+			extensions: map[string]string{"ipv6.address": "fd42:1::1/64"},
+			want:       map[string]string{"ipv6.address": "fd42:1::1/64"},
+		},
+		{
+			name:    "existing ranges are preserved",
+			netType: "bridge",
 			extensions: map[string]string{
 				"ipv4.address":     "10.200.0.1/24",
 				"ipv4.dhcp.ranges": "10.200.0.100-10.200.0.200",
@@ -135,7 +147,7 @@ func TestNetworkCreateConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := networkCreateConfig(tt.extensions)
+			got, err := networkCreateConfig(tt.extensions, tt.netType)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 		})
@@ -737,6 +749,17 @@ func TestNetworkHooks(t *testing.T) {
 // External Network Tests
 // ----------------------------------------------------------------------------
 
+func TestNetworkLookupExternal_RequiresExternal(t *testing.T) {
+	t.Parallel()
+	c := NewOfflineClient(t.Context(), "network-test")
+
+	r, err := c.Resource(KindNetwork, "internal", &NetworkConfig{})
+	require.NoError(t, err)
+
+	_, err = r.(*Network).LookupExternal()
+	require.ErrorIs(t, err, ErrNotExternal)
+}
+
 func TestNetworkExternal_EnsureFailsIfNotExists(t *testing.T) {
 	t.Parallel()
 	skipLocal(t)
@@ -750,6 +773,35 @@ func TestNetworkExternal_EnsureFailsIfNotExists(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrNotFound)
 	require.False(t, r.IsEnsured())
+}
+
+// TestNetworkExternal_IncusNameFollowsLookup pins that an external network found
+// through a fallback candidate reports the name it has in Incus, not the one
+// predicted for it: NICs then attach to the network that exists.
+func TestNetworkExternal_IncusNameFollowsLookup(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+	c := newRandomTestClient(t, "network-extname-")
+
+	managed, err := c.Resource(KindNetwork, "under_score", &NetworkConfig{})
+	require.NoError(t, err)
+	require.NoError(t, RunAction(ctx, managed, ActionEnsure, OptionCreate()))
+
+	want := managed.(*Network).IncusName()
+	require.NotEqual(t, "under_score", want)
+
+	// The raw compose name is probed first and does not exist, so only the
+	// sanitized candidate finds the network created above.
+	extClient, err := c.globalClient.getProject(c.project)
+	require.NoError(t, err)
+
+	ext, err := extClient.Resource(KindNetwork, "under_score", &NetworkConfig{External: true})
+	require.NoError(t, err)
+	require.Equal(t, "under_score", ext.(*Network).IncusName())
+
+	require.NoError(t, RunAction(ctx, ext, ActionEnsure))
+	require.Equal(t, want, ext.(*Network).IncusName())
 }
 
 func TestNetworkExternal_DeleteIsNoOp(t *testing.T) {

@@ -224,8 +224,11 @@ func TestSidecarEnsureNetwork_GlobalDHCPRanges(t *testing.T) {
 	require.NotEmpty(t, cfg["ipv4.address"])
 	require.NotEmpty(t, cfg["ipv4.dhcp.ranges"])
 
+	// DHCPv6 ranges are set on a bridge network only, never on OVN.
 	if net.State().IncusNetwork.Type == "bridge" && cfg["ipv6.address"] != "" && cfg["ipv6.address"] != "none" {
 		require.NotEmpty(t, cfg["ipv6.dhcp.ranges"])
+	} else {
+		require.NotContains(t, cfg, "ipv6.dhcp.ranges")
 	}
 }
 

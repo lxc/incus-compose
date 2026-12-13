@@ -84,6 +84,7 @@ func sidecarEnsureNetwork(ctx context.Context, c *client.Client, ref sidecarNetw
 			patch["ipv4.dhcp.ranges"] = dhcpRange
 		}
 
+		// DHCPv6 ranges are a bridge option only: OVN rejects them.
 		if network.State().IncusNetwork.Type == "bridge" {
 			if addr := cfg["ipv6.address"]; addr != "" && addr != "none" && cfg["ipv6.dhcp.ranges"] == "" {
 				dhcpRange, err := client.CalcIPv6DHCPRange(addr)

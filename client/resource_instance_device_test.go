@@ -376,7 +376,6 @@ func TestCustomDevice(t *testing.T) {
 func testUnmanagedNetwork(name, netType string, managed bool) *Network {
 	net := &Network{
 		BaseResource: NewBaseResource(KindNetwork, name, PriorityNetwork),
-		incusName:    name,
 		composeName:  name,
 		Config:       NetworkConfig{External: true},
 	}
