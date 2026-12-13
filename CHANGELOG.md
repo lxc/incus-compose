@@ -43,6 +43,12 @@ form.
   [Up and Down](https://incus-compose.org/cli-reference/up-and-down#image-override).
   (by @tallica)
 
+### Changed
+
+- `self-update` verifies the archive it downloads against the release's
+  `checksums.txt` before replacing the binary, and refuses a release that
+  carries none. (by @jochumdev)
+
 ### Fixed
 
 - Secret and config files keep their content when `up` starts their instance a
@@ -74,7 +80,7 @@ form.
   refuses to start when it is not restricted to the requested projects. Incus
   takes the restriction from the trust token only, so it was never applied at
   enrollment. (by @tallica)
-  
+
 - `version`, `config` and `incus` no longer need a reachable Incus remote; the
   lookup that was meant to skip the connection never matched, so an unreachable
   remote failed them before they ran. (by @jochumdev)

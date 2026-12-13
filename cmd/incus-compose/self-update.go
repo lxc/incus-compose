@@ -39,6 +39,7 @@ func newSelfUpdateCommand() *cli.Command {
 			updater, err := selfupdate.NewUpdater(selfupdate.Config{
 				Draft:      cmd.Bool("draft"),
 				Prerelease: cmd.Bool("pre-release"),
+				Validator:  &selfupdate.ChecksumValidator{UniqueFilename: "checksums.txt"},
 			})
 			if err != nil {
 				gc.LogError("Creating updater", "error", err)
@@ -47,6 +48,17 @@ func newSelfUpdateCommand() *cli.Command {
 
 			latest, found, err := updater.DetectLatest(context.Background(), selfupdate.ParseSlug("lxc/incus-compose"))
 			if err != nil {
+				// The release is unknown at this point: the library fails
+				// inside release selection, so the message can only name
+				// the repository and the platform.
+				if errors.Is(err, selfupdate.ErrValidationAssetNotFound) {
+					gc.LogError("Refusing to update: the release carries no checksums.txt",
+						"repository", "lxc/incus-compose",
+						"GOOS", runtime.GOOS,
+						"GOARCH", runtime.GOARCH)
+					return errLogged.Wrap(errors.New("no checksums.txt in the release, see https://github.com/lxc/incus-compose/releases"))
+				}
+
 				gc.LogError("While detecting a version", "error", err)
 				return errLogged.Wrap(err)
 			}
@@ -66,7 +78,21 @@ func newSelfUpdateCommand() *cli.Command {
 				gc.LogError("Could not locate executable path", "error", err)
 				return errLogged.Wrap(errors.New("could not locate executable path"))
 			}
-			if err := selfupdate.UpdateTo(context.Background(), latest.AssetURL, latest.AssetName, exe); err != nil {
+			// The package-level UpdateTo does no validation, so the updater
+			// method is the one that verifies before replacing the binary.
+			err = updater.UpdateTo(context.Background(), latest, exe)
+			if err != nil {
+				// The library validated before touching the binary, so it is
+				// intact rather than half-replaced.
+				if errors.Is(err, selfupdate.ErrHashNotFound) ||
+					errors.Is(err, selfupdate.ErrIncorrectChecksumFile) ||
+					errors.Is(err, selfupdate.ErrChecksumValidationFailed) {
+					gc.LogError("The download did not verify against the release's checksums.txt, the binary was not replaced",
+						"version", latest.Version(),
+						"asset", latest.AssetName)
+					return errLogged.Wrap(errors.New("checksum verification failed, the binary was not replaced"))
+				}
+
 				gc.LogError("While updating the binary", "error", err)
 				return errLogged.Wrap(err)
 			}
