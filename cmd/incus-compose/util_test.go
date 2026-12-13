@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/project"
@@ -285,4 +287,44 @@ func deleteProjectOnCleanup(t *testing.T, project string) {
 			t.Errorf("deleting project %s: %v", project, err)
 		}
 	})
+}
+
+// TestProxyRemote pins which remote the proxied incus runs against: the child
+// inherits INCUS_REMOTE, so it decides over an explicit --remote.
+func TestProxyRemote(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{name: "the flag when the environment says nothing", args: []string{"--remote", "flag"}, want: "flag"},
+		{name: "nothing when neither is given"},
+		{name: "the environment over the flag", env: "env", args: []string{"--remote", "flag"}, want: "env"},
+		{name: "the environment alone", env: "env", want: "env"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("INCUS_REMOTE", tt.env)
+
+			got := ""
+			root := &cli.Command{
+				Name:  "incus-compose",
+				Flags: []cli.Flag{&cli.StringFlag{Name: "remote"}},
+				Commands: []*cli.Command{{
+					Name: "proxy",
+					Action: func(_ context.Context, cmd *cli.Command) error {
+						got = proxyRemote(cmd)
+						return nil
+					},
+				}},
+			}
+
+			args := slices.Concat([]string{"incus-compose"}, tt.args, []string{"proxy"})
+			err := root.Run(t.Context(), args)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

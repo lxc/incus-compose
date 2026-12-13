@@ -64,7 +64,7 @@ func newTopCommand() *cli.Command {
 				iArgs = append(iArgs, "--refresh", strconv.Itoa(cmd.Int("refresh")))
 			}
 
-			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)
+			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(cmd), []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)
 		},
 	}
 }

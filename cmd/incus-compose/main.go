@@ -237,7 +237,7 @@ type remoteEntry struct {
 func printRemotes(ctx context.Context, cmd *cli.Command) {
 	out := bytes.Buffer{}
 
-	err := runIncus(ctx, &out, io.Discard, nil, "remote", "list", "--format=json")
+	err := runIncus(ctx, &out, io.Discard, "", nil, "remote", "list", "--format=json")
 	if err != nil {
 		return
 	}

@@ -16,10 +16,17 @@ import (
 )
 
 // runIncus runs the local incus binary with env on top of the process's own.
-func runIncus(ctx context.Context, stdout, stderr io.Writer, env []string, args ...string) error {
+// A remote is passed on as INCUS_REMOTE: incus has no --remote flag, the
+// environment is the only way to point the child at the server we are talking
+// to, which also overrides an INCUS_REMOTE it inherited.
+func runIncus(ctx context.Context, stdout, stderr io.Writer, remote string, env []string, args ...string) error {
 	path, err := exec.LookPath("incus")
 	if err != nil {
 		return errors.New("'incus' not found in PATH")
+	}
+
+	if remote != "" {
+		env = append(env, "INCUS_REMOTE="+remote)
 	}
 
 	execCmd := exec.CommandContext(ctx, path, args...) //nolint:gosec
@@ -35,6 +42,18 @@ func runIncus(ctx context.Context, stdout, stderr io.Writer, env []string, args 
 	}
 
 	return nil
+}
+
+// proxyRemote is the remote the proxied incus commands run against.
+// INCUS_REMOTE is read first: the child inherits it, so it decides which server
+// the child reaches anyway, and an explicit --remote cannot overrule it there.
+func proxyRemote(cmd *cli.Command) string {
+	remote := os.Getenv("INCUS_REMOTE")
+	if remote != "" {
+		return remote
+	}
+
+	return cmd.Root().String("remote")
 }
 
 // loadProject loads the compose project and gets its per-project Incus client,
