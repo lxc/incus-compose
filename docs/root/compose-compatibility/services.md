@@ -470,7 +470,8 @@ services:
   - On exit code `0`, the runner container is automatically stopped and removed.
   - If a hook exits non-zero, startup aborts immediately and the main container
     is never started. The failed runner container is kept stopped for inspection
-    with `incus-compose incus exec` or `incus-compose logs`.
+    with `incus-compose incus exec` or `incus-compose logs`, and is rebuilt on
+    the next `up` when the hook has changed since.
 
 | Field         | Type          | Description                                                          |
 | ------------- | ------------- | -------------------------------------------------------------------- |
@@ -502,16 +503,17 @@ services:
 
 - **Execution:** Runs non-interactively inside the started container using the
   Incus exec API.
-- **Permissions:** Unprivileged hooks must run as the instance's configured
-  `user` (or the image's default `USER`); any mismatch is rejected. Setting
-  `privileged: true` allows running the command as `root` (`0:0`).
+- **Permissions:** A hook runs as the user it names, as a service's own `user:`
+  does: `0`, `1000:1000` or a name and group the image's `/etc/passwd` and
+  `/etc/group` resolve (`root:wheel`). Without `user:`, it runs as the
+  instance's user, and `privileged: true` runs it as `root` (`0:0`).
 - **Failure:** If any `post_start` command exits with a non-zero exit code, the
   service startup fails.
 
 | Field         | Type          | Description                                                         |
 | ------------- | ------------- | ------------------------------------------------------------------- |
 | `command`     | string / list | Command to execute inside the started instance                      |
-| `user`        | string        | User to run as (must match instance user unless `privileged: true`) |
+| `user`        | string        | User / UID to run as, as a service's `user:` resolves it            |
 | `privileged`  | boolean       | Run command as root (`0:0`)                                         |
 | `working_dir` | string        | Working directory                                                   |
 | `environment` | map / list    | Environment variables                                               |

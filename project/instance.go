@@ -262,8 +262,15 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 
 		runnerCommand := append(slices.Clone(hook.Entrypoint), hook.Command...)
 
+		hookHash, err := preStartConfigHash(hook)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+
 		runnerCfg := &client.InstanceConfig{
 			ServiceName:   service.Name,
+			ConfigHash:    hookHash,
 			NoAutoVolumes: options.noAutoVolumes,
 			Image:         hookImageName,
 			Resources:     []client.Resource{hookImage},
@@ -306,26 +313,6 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 			for k, v := range hook.Environment {
 				if v != nil {
 					env[k] = *v
-				}
-			}
-
-			if hook.User != "" && !hook.Privileged && !service.Privileged {
-				if service.User != "" && hook.User != service.User {
-					errs = errors.Join(errs, fmt.Errorf("service %q post_start user %q does not match service user %q", service.Name, hook.User, service.User))
-					continue
-				}
-				if service.User == "" && hook.User != "root" && hook.User != "0" {
-					img, ok := image.(*client.Image)
-					if ok && img.IsEnsured() {
-						expected := img.State().OCIUser
-						if expected == "" {
-							expected = "root"
-						}
-						if hook.User != expected {
-							errs = errors.Join(errs, fmt.Errorf("service %q post_start user %q does not match instance user", service.Name, hook.User))
-							continue
-						}
-					}
 				}
 			}
 

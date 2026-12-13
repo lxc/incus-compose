@@ -3012,6 +3012,10 @@ func TestServiceToInstancePreStart(t *testing.T) {
 		assert.Equal(t, "pre_start", runner.Config.Extensions["user.incus-compose.hook"])
 		assert.Equal(t, "0", runner.Config.Extensions["user.incus-compose.hook.index"])
 
+		// The hook's own hash, so a kept runner is replaced when it changes.
+		assert.Regexp(t, `^v1:[0-9a-f]{64}$`, runner.Config.ConfigHash)
+		assert.NotEqual(t, inst1.Config.ConfigHash, runner.Config.ConfigHash)
+
 		// Runner is only in PreRun, not in returned resources
 		assert.NotContains(t, res1, runner)
 
@@ -3200,9 +3204,12 @@ func TestServiceToInstancePostStart(t *testing.T) {
 	assert.Equal(t, "override", hook.Environment["CLASH"])
 	assert.Equal(t, "extra", hook.Environment["EXTRA"])
 
-	t.Run("rejects user mismatch for unprivileged hook", func(t *testing.T) {
+	t.Run("passes the hook's own user through", func(t *testing.T) {
 		t.Parallel()
-		badService := types.ServiceConfig{
+		// A client of its own: the resource cache is keyed by kind and name,
+		// so `web` would otherwise be the instance the outer test made.
+		otherClient := client.NewOfflineClient(t.Context(), "test")
+		otherService := types.ServiceConfig{
 			Name: "web",
 			ContainerSpec: types.ContainerSpec{
 				Image: "docker.io/nginx:alpine",
@@ -3211,14 +3218,15 @@ func TestServiceToInstancePostStart(t *testing.T) {
 			PostStart: []types.ServiceHook{
 				{
 					Command: types.ShellCommand{"whoami"},
-					User:    "2000",
+					User:    "root:wheel",
 				},
 			},
 		}
-		badProj := &types.Project{Services: types.Services{"web": badService}}
-		_, _, err := serviceToInstance(c, badProj, "web", &ResourcesOptions{}, 1, 1)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), `post_start user "2000" does not match service user "1000"`)
+		otherProj := &types.Project{Services: types.Services{"web": otherService}}
+		inst, _, err := serviceToInstance(otherClient, otherProj, "web", &ResourcesOptions{}, 1, 1)
+		require.NoError(t, err)
+		require.Len(t, inst.Config.PostRun, 1)
+		assert.Equal(t, "root:wheel", inst.Config.PostRun[0].User)
 	})
 }
 
