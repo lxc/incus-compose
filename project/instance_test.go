@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -1802,15 +1803,16 @@ func TestInstanceNetworkDevices(t *testing.T) {
 		assert.Equal(t, "none", devices[0].Config.Extensions["ipv6.gateway"])
 	})
 
-	t.Run("static ip on an external network takes the gateway from incus", func(t *testing.T) {
+	t.Run("static ip on an external network takes the gateway and prefix from incus", func(t *testing.T) {
 		t.Parallel()
 
 		conn, err := c.GlobalConnection()
 		require.NoError(t, err)
 		live, _, err := conn.GetNetwork(t.Context(), "default", "incusbr0")
 		require.NoError(t, err)
-		gateway, _, err := net.ParseCIDR(live.Config["ipv4.address"])
+		gateway, subnet, err := net.ParseCIDR(live.Config["ipv4.address"])
 		require.NoError(t, err)
+		ones, _ := subnet.Mask.Size()
 
 		p := &types.Project{Networks: types.Networks{
 			"ext-gateway": {External: true, Name: "incusbr0"},
@@ -1824,7 +1826,7 @@ func TestInstanceNetworkDevices(t *testing.T) {
 		devices, _, err := instanceNetworkDevices(c, p, service, "")
 		require.NoError(t, err)
 		require.Len(t, devices, 1)
-		assert.Equal(t, "10.0.0.5", devices[0].Config.Extensions["ipv4.address"])
+		assert.Equal(t, fmt.Sprintf("10.0.0.5/%d", ones), devices[0].Config.Extensions["ipv4.address"])
 		assert.Equal(t, gateway.String(), devices[0].Config.Extensions["ipv4.gateway"])
 	})
 
@@ -2329,7 +2331,7 @@ func TestInstanceNetworkDevices(t *testing.T) {
 		require.Len(t, devices, 1)
 		require.Len(t, resources, 1)
 
-		assert.Equal(t, "192.168.178.10", devices[0].Config.Extensions["ipv4.address"])
+		assert.Equal(t, "192.168.178.10/25", devices[0].Config.Extensions["ipv4.address"])
 		assert.Equal(t, "192.168.178.1", devices[0].Config.Extensions["ipv4.gateway"])
 
 		netRes, ok := resources[0].(*client.Network)

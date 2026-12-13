@@ -18,7 +18,7 @@ import (
 
 // Subnets returns the network's address CIDRs, read from Incus.
 func (r *Network) Subnets(ctx context.Context) ([]string, error) {
-	err := r.get(ctx)
+	err := r.get(ctx, r.IncusName())
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (r *Network) Type(ctx context.Context) string {
 		return net.Type
 	}
 
-	typ, err := r.client.globalClient.NetworkType(ctx, r.readProject(), r.incusName)
+	typ, err := r.client.globalClient.NetworkType(ctx, r.readProject(), r.IncusName())
 	if err != nil {
 		if r.Config.Type != "" {
 			return r.Config.Type
@@ -75,7 +75,7 @@ func aclNames(value string) []string {
 
 // defaultACLName is the ACL carrying the docker-compose-parity posture.
 func (r *Network) defaultACLName() string {
-	return r.incusName + "-default"
+	return r.IncusName() + "-default"
 }
 
 // defaultACL is the posture every OVN network gets: instances on the same
@@ -193,7 +193,7 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		getErr := r.get(ctx)
+		getErr := r.get(ctx, r.IncusName())
 		if getErr != nil {
 			return getErr
 		}
@@ -244,12 +244,12 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 
 		put.Config["security.acls"] = strings.Join(names, ",")
 
-		updateErr := conn.UpdateNetwork(ctx, project, r.incusName, put, r.State().ETag)
+		updateErr := conn.UpdateNetwork(ctx, project, r.IncusName(), put, r.State().ETag)
 		if updateErr != nil {
 			return updateErr
 		}
 
-		getErr = r.get(ctx)
+		getErr = r.get(ctx, r.IncusName())
 		if getErr != nil {
 			return getErr
 		}
@@ -330,7 +330,7 @@ func (r *Network) detachACLs(ctx context.Context, names []string) error {
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		getErr := r.get(ctx)
+		getErr := r.get(ctx, r.IncusName())
 		if getErr != nil {
 			if errors.Is(getErr, ErrNotFound) {
 				return nil
@@ -364,12 +364,12 @@ func (r *Network) detachACLs(ctx context.Context, names []string) error {
 			put.Config["security.acls"] = strings.Join(rest, ", ")
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.incusName, put, r.State().ETag)
+		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, r.State().ETag)
 		if updateErr != nil {
 			return updateErr
 		}
 
-		checkErr := r.get(ctx)
+		checkErr := r.get(ctx, r.IncusName())
 		if checkErr != nil {
 			if errors.Is(checkErr, ErrNotFound) {
 				return nil
@@ -382,7 +382,7 @@ func (r *Network) detachACLs(ctx context.Context, names []string) error {
 			freshNames := aclNames(r.State().IncusNetwork.Config["security.acls"])
 			for _, name := range names {
 				if slices.Contains(freshNames, name) {
-					return incusApi.StatusErrorf(http.StatusPreconditionFailed, "network %q still contains ACL %q after detach", r.incusName, name)
+					return incusApi.StatusErrorf(http.StatusPreconditionFailed, "network %q still contains ACL %q after detach", r.IncusName(), name)
 				}
 			}
 		}
@@ -452,7 +452,7 @@ func (r *Network) RemovePeer(ctx context.Context, name string) error {
 		return err
 	}
 
-	err = conn.DeleteNetworkPeer(ctx, r.incusProject(), r.incusName, name)
+	err = conn.DeleteNetworkPeer(ctx, r.incusProject(), r.IncusName(), name)
 	if err != nil && (incusApi.StatusErrorCheck(err, http.StatusNotFound) || strings.Contains(err.Error(), "does not support")) {
 		return nil
 	}
@@ -480,7 +480,7 @@ func (r *Network) ensurePeers(ctx context.Context, extra ...incusApi.NetworkPeer
 	var errs error
 
 	for _, peer := range peers {
-		err := r.ensurePeerOn(ctx, project, r.incusName, peer)
+		err := r.ensurePeerOn(ctx, project, r.IncusName(), peer)
 		if err != nil {
 			errs = errors.Join(errs, err)
 		}
@@ -576,7 +576,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 
 	project := r.incusProject()
 
-	existing, err := conn.GetNetworkPeers(ctx, project, r.incusName)
+	existing, err := conn.GetNetworkPeers(ctx, project, r.IncusName())
 	if err != nil {
 		if incusApi.StatusErrorCheck(err, http.StatusNotFound) || strings.Contains(err.Error(), "does not support") {
 			return nil
@@ -585,14 +585,14 @@ func (r *Network) deletePeers(ctx context.Context) error {
 		return err
 	}
 
-	recipName := SanitizePeerName(project, r.incusName)
+	recipName := SanitizePeerName(project, r.IncusName())
 	var errs error
 
 	for _, peer := range existing {
 		targetProject := peer.TargetProject
 		targetNetwork := peer.TargetNetwork
 
-		err := conn.DeleteNetworkPeer(ctx, project, r.incusName, peer.Name)
+		err := conn.DeleteNetworkPeer(ctx, project, r.IncusName(), peer.Name)
 		if err != nil && !incusApi.StatusErrorCheck(err, http.StatusNotFound) && !strings.Contains(err.Error(), "does not support") {
 			errs = errors.Join(errs, fmt.Errorf("deleting network peer %q: %w", peer.Name, err))
 		}

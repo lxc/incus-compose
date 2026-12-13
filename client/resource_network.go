@@ -72,7 +72,6 @@ type Network struct {
 	*BaseResource
 
 	client      *Client
-	incusName   string
 	composeName string // original compose name; used as fallback in candidateNames
 	created     bool
 	Config      NetworkConfig
@@ -122,19 +121,6 @@ func newNetwork(c *Client, name string, configGetter Config) (*Network, error) {
 		CNames:       map[string][]string{},
 	}
 
-	// Static initial name: used offline and as first guess before Ensure resolves candidates.
-	if !config.External {
-		if config.OverrideName == "" {
-			network.incusName = SanitizeNetworkName(c.project, c.Config().NetworkPrefix, name)
-		} else {
-			network.incusName = SanitizeNetworkName("", c.Config().NetworkPrefix, config.OverrideName)
-		}
-	} else if config.OverrideName != "" {
-		network.incusName = config.OverrideName
-	} else {
-		network.incusName = name
-	}
-
 	// Every accessor dereferences this, so it must never be nil.
 	network.state.Store(&NetworkState{})
 
@@ -173,12 +159,34 @@ func (r *Network) candidateNames() []string {
 
 // String is for debugging.
 func (r *Network) String() string {
-	return fmt.Sprintf("%v(%v)", r.kind, r.incusName)
+	return fmt.Sprintf("%v(%v)", r.kind, r.IncusName())
 }
 
-// IncusName returns the sanitized network name used in Incus.
+// IncusName returns the name the network has in Incus. Before a fetch it is
+// derived from the compose definition and the client config alone, so it is
+// predictable offline; afterwards it is the name it was actually found under,
+// which for an external network may be a sanitized fallback.
 func (r *Network) IncusName() string {
-	return r.incusName
+	incusNet := r.State().IncusNetwork
+	if incusNet != nil && incusNet.Name != "" {
+		return incusNet.Name
+	}
+
+	prefix := r.client.Config().NetworkPrefix
+
+	if r.Config.External {
+		if r.Config.OverrideName != "" {
+			return r.Config.OverrideName
+		}
+
+		return r.composeName
+	}
+
+	if r.Config.OverrideName != "" {
+		return SanitizeNetworkName("", prefix, r.Config.OverrideName)
+	}
+
+	return SanitizeNetworkName(r.client.project, prefix, r.composeName)
 }
 
 // IsEnsured returns true if the network state has been fetched from Incus.
@@ -201,6 +209,10 @@ func (r *Network) clearState() {
 // candidate names as Ensure, and returns its config. Unlike Ensure it runs no
 // hooks, so it can be called while planning.
 func (r *Network) LookupExternal() (map[string]string, error) {
+	if !r.Config.External {
+		return nil, ErrNotExternal.WithResource(r)
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -208,18 +220,13 @@ func (r *Network) LookupExternal() (map[string]string, error) {
 		return maps.Clone(r.State().IncusNetwork.Config), nil
 	}
 
-	name := r.incusName
-
 	var err error
 	for _, candidate := range r.candidateNames() {
-		r.incusName = candidate
-		err = r.get(r.client.ctx)
+		err = r.get(r.client.ctx, candidate)
 		if err == nil {
 			return maps.Clone(r.State().IncusNetwork.Config), nil
 		}
 	}
-
-	r.incusName = name
 
 	return nil, err
 }
@@ -250,13 +257,12 @@ func (r *Network) Ensure(ctx context.Context, opts ...Option) error {
 	// External networks probe each candidate name in resolution order.
 	if r.Config.External {
 		for _, candidate := range r.candidateNames() {
-			r.incusName = candidate
-			if err = r.get(ctx); err == nil {
+			if err = r.get(ctx, candidate); err == nil {
 				break
 			}
 		}
 	} else {
-		err = r.get(ctx)
+		err = r.get(ctx, r.IncusName())
 	}
 
 	if err == nil {
@@ -281,7 +287,7 @@ func (r *Network) Ensure(ctx context.Context, opts ...Option) error {
 	err = r.create(ctx)
 
 	// A concurrent creator may have won the race; adopt whatever is there.
-	if err != nil && r.get(ctx) == nil {
+	if err != nil && r.get(ctx, r.IncusName()) == nil {
 		err = nil
 	}
 
@@ -406,15 +412,16 @@ func (r *Network) readProject() string {
 	return r.incusProject()
 }
 
-func (r *Network) get(ctx context.Context) error {
+// get fetches the network under name, whose daemon-side name it publishes.
+func (r *Network) get(ctx context.Context, name string) error {
 	conn, err := r.client.GlobalConnection()
 	if err != nil {
 		return err
 	}
 
-	network, eTag, err := conn.GetNetwork(ctx, r.readProject(), r.incusName)
+	network, eTag, err := conn.GetNetwork(ctx, r.readProject(), name)
 	if err != nil && r.Config.External && r.client.FeaturesNetworks() {
-		network, eTag, err = conn.GetNetwork(ctx, incusApi.ProjectDefaultName, r.incusName)
+		network, eTag, err = conn.GetNetwork(ctx, incusApi.ProjectDefaultName, name)
 	}
 	if err != nil {
 		r.clearState()
@@ -432,7 +439,7 @@ func (r *Network) get(ctx context.Context) error {
 }
 
 func (r *Network) create(ctx context.Context) error {
-	config, err := networkCreateConfig(r.Config.Extensions)
+	config, err := networkCreateConfig(r.Config.Extensions, r.Config.Type)
 	if err != nil {
 		return fmt.Errorf("preparing network config for %q: %w", r.Name(), err)
 	}
@@ -487,7 +494,7 @@ func (r *Network) create(ctx context.Context) error {
 		}
 
 		pendingReq := incusApi.NetworksPost{
-			Name: r.incusName,
+			Name: r.IncusName(),
 			Type: r.Config.Type,
 			NetworkPut: incusApi.NetworkPut{
 				Config: nodeConfig,
@@ -506,7 +513,7 @@ func (r *Network) create(ctx context.Context) error {
 
 	// Use client's configured description format for consistency with other resources.
 	req := incusApi.NetworksPost{
-		Name: r.incusName,
+		Name: r.IncusName(),
 		Type: r.Config.Type,
 		NetworkPut: incusApi.NetworkPut{
 			Description: fmt.Sprintf(r.client.Config().DescriptionFormat, r.Name()),
@@ -526,7 +533,7 @@ func (r *Network) create(ctx context.Context) error {
 	defer cancel()
 	interval := 100 * time.Millisecond
 	for {
-		nw, eTag, err := conn.GetNetwork(ctx, proj, r.incusName)
+		nw, eTag, err := conn.GetNetwork(ctx, proj, r.IncusName())
 		if err == nil {
 			if nw.Status == incusApi.NetworkStatusCreated || nw.Status == "Created" {
 				r.state.Store(&NetworkState{IncusNetwork: nw, ETag: eTag})
@@ -560,7 +567,10 @@ func isNodeSpecificNetworkConfig(netType, key string) bool {
 // DHCP ranges are added only when the address is explicit. Auto addresses are
 // resolved by Incus during creation, and updating immediately afterward restarts
 // dnsmasq and can race with the old dnsmasq process still holding its socket.
-func networkCreateConfig(extensions map[string]string) (map[string]string, error) {
+//
+// DHCPv6 ranges are a bridge option only: OVN rejects them, so its networks are
+// left on SLAAC.
+func networkCreateConfig(extensions map[string]string, netType string) (map[string]string, error) {
 	if len(extensions) == 0 {
 		return nil, nil
 	}
@@ -575,7 +585,7 @@ func networkCreateConfig(extensions map[string]string) (map[string]string, error
 		config["ipv4.dhcp.ranges"] = dhcpRange
 	}
 
-	if addr := config["ipv6.address"]; addr != "" && addr != "none" && addr != "auto" && config["ipv6.dhcp.ranges"] == "" {
+	if addr := config["ipv6.address"]; netType == "bridge" && addr != "" && addr != "none" && addr != "auto" && config["ipv6.dhcp.ranges"] == "" {
 		dhcpRange, err := CalcIPv6DHCPRange(addr)
 		if err != nil {
 			return nil, fmt.Errorf("calculating IPv6 DHCP range: %w", err)
@@ -618,7 +628,7 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionDelete, r, options, nil)
 	}
 
-	err = r.get(ctx)
+	err = r.get(ctx, r.IncusName())
 	if err != nil {
 		// Already gone server side
 		r.client.resources.Remove(r)
@@ -646,7 +656,7 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionDelete, r, options, err)
 	}
 
-	err = conn.DeleteNetwork(ctx, r.incusProject(), r.incusName)
+	err = conn.DeleteNetwork(ctx, r.incusProject(), r.IncusName())
 	r.clearState()
 
 	r.client.resources.Remove(r)
@@ -675,7 +685,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		net, etag, readErr := conn.GetNetwork(ctx, r.incusProject(), r.incusName)
+		net, etag, readErr := conn.GetNetwork(ctx, r.incusProject(), r.IncusName())
 		if readErr != nil {
 			return readErr
 		}
@@ -685,7 +695,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 			Config:      config,
 		}
 
-		updateErr := conn.PatchNetwork(ctx, r.incusProject(), r.incusName, put, etag)
+		updateErr := conn.PatchNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -701,7 +711,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 	}
 	maps.Copy(r.Config.Extensions, config)
 
-	err = r.get(ctx)
+	err = r.get(ctx, r.IncusName())
 	if err != nil {
 		return fmt.Errorf("refreshing network %q state: %w", r.Name(), err)
 	}
@@ -760,7 +770,7 @@ func (r *Network) updateDNSAliases(ctx context.Context, ownedServices []string, 
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		net, etag, readErr := conn.GetNetwork(ctx, r.readProject(), r.incusName)
+		net, etag, readErr := conn.GetNetwork(ctx, r.readProject(), r.IncusName())
 		if readErr != nil {
 			return fmt.Errorf("reading network %q: %w", r.Name(), readErr)
 		}
@@ -847,7 +857,7 @@ func (r *Network) updateDNSAliases(ctx context.Context, ownedServices []string, 
 			put.Config["raw.dnsmasq"] = raw
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.incusName, put, etag)
+		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}

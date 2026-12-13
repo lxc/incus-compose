@@ -45,6 +45,16 @@ form.
 
 ### Fixed
 
+- A network with an IPv6 address is created again on OVN: `ipv6.dhcp.ranges` and
+  `ipv6.dhcp.stateful` are now only added to a bridge network, because OVN
+  rejects the range option and failed the whole network creation. OVN networks
+  keep Incus's own DHCPv6 defaults. (by @jochumdev)
+
+- A service with a static `ipv4_address` starts again on Incus 7.7, which
+  refuses a NIC gateway next to a bare address: the address now carries the
+  network's prefix (`10.124.23.54/24`). Existing instances keep the old device
+  config until `up --recreate`. (by @jochumdev)
+
 - ic-dns `--restricted` now checks the certificate Incus actually trusts, and
   refuses to start when it is not restricted to the requested projects. Incus
   takes the restriction from the trust token only, so it was never applied at

@@ -164,9 +164,11 @@ assignment. The DHCP range starts at that boundary:
 | /16    | `.0.0-.63.255` | `.64.0-.255.254` |
 | /28    | `.1-.3`        | `.4-.14`         |
 
-**IPv6** - The first 256 addresses (`::0-::ff`) are reserved for static; DHCP
-runs from `::100` to `::ffff`. Stateful DHCPv6 (`ipv6.dhcp.stateful`) is enabled
-automatically.
+**IPv6** - On a bridge network the first 256 addresses (`::0-::ff`) are reserved
+for static; DHCPv6 runs from `::100` to `::ffff`, with stateful DHCPv6
+(`ipv6.dhcp.stateful`) enabled alongside it. OVN has no `ipv6.dhcp.ranges`
+option and rejects the whole network if it is set, so an OVN network is left
+with Incus's own DHCPv6 defaults.
 
 Setting `ipv4.dhcp.ranges` or `ipv6.dhcp.ranges` in `x-incus` disables
 auto-calculation for that protocol. Existing networks (already present in Incus
