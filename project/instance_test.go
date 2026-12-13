@@ -3,6 +3,7 @@ package project
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -880,6 +881,14 @@ func TestInstanceSecrets(t *testing.T) {
 		require.Equal(t, "db_pw", secrets[0].Target)
 		// An unset owner falls back to the image's oci.uid/oci.gid.
 		assert.Nil(t, secrets[0].Owner)
+
+		// A start closes the reader after pushing it, and the next start in the
+		// same process reads it again.
+		require.NoError(t, secrets[0].Content.Close())
+
+		content, err := io.ReadAll(secrets[0].Content)
+		require.NoError(t, err)
+		assert.Equal(t, "s3cr3t", string(content))
 	})
 
 	t.Run("environment source", func(t *testing.T) {
@@ -930,6 +939,13 @@ func TestInstanceConfigs(t *testing.T) {
 		require.Len(t, configs, 1)
 		require.Equal(t, "/etc/app.conf", configs[0].Target)
 		assert.Nil(t, configs[0].Owner)
+
+		// The same content is pushed again after a start closed it.
+		require.NoError(t, configs[0].Content.Close())
+
+		content, err := io.ReadAll(configs[0].Content)
+		require.NoError(t, err)
+		assert.Equal(t, "config-value", string(content))
 	})
 
 	t.Run("content source", func(t *testing.T) {

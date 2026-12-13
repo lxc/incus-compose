@@ -1457,14 +1457,14 @@ func instanceSecrets(p *types.Project, service types.ServiceConfig) ([]client.In
 
 		switch {
 		case secretDef.File != "":
-			fp, err := os.Open(secretDef.File)
+			content, err := os.ReadFile(secretDef.File)
 			if err != nil {
 				errs = errors.Join(errs, fmt.Errorf("secret '%v' source not found or not readable", secretDef.File))
 				continue
 			}
 			result = append(result, client.InstanceFile{
 				Target:    svcSecret.Target,
-				Content:   fp,
+				Content:   client.NewReaderFromBytes(content),
 				Owner:     secretOwner(svcSecret.UID, svcSecret.GID),
 				Mode:      parseSecretMode(svcSecret.Mode),
 				Overwrite: true,
@@ -1667,14 +1667,14 @@ func instanceConfigs(p *types.Project, service types.ServiceConfig) ([]client.In
 
 		switch {
 		case configDef.File != "":
-			fp, err := os.Open(configDef.File)
+			content, err := os.ReadFile(configDef.File)
 			if err != nil {
 				errs = errors.Join(errs, fmt.Errorf("config '%v' source not found or not readable", configDef.File))
 				continue
 			}
 			result = append(result, client.InstanceFile{
 				Target:    target,
-				Content:   fp,
+				Content:   client.NewReaderFromBytes(content),
 				Owner:     secretOwner(svcConfig.UID, svcConfig.GID),
 				Mode:      parseConfigMode(svcConfig.Mode),
 				Overwrite: true,

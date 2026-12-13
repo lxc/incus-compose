@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -605,6 +606,59 @@ func TestInstanceFileUnderAVolume(t *testing.T) {
 
 	_, err = ic.Lstat("/etc/nginx/conf.d/site.conf")
 	require.NoError(t, err, "the running instance must see the file at its target")
+}
+
+// TestInstanceFilePushedTwice pins that a file pushed again keeps its content.
+// `up` starts a recreated instance in its batch and then again in its start
+// pass, and the reader drained by the first push truncated the file to nothing.
+func TestInstanceFilePushedTwice(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+
+	ctx := t.Context()
+	c := newRandomTestClient(t, "push-twice-")
+
+	imgRes, err := c.Resource(KindImage, "docker.io/library/busybox:glibc", &ImageConfig{})
+	require.NoError(t, err)
+
+	instRes, err := c.Resource(KindInstance, "app", &InstanceConfig{
+		Image:     imgRes.Name(),
+		Resources: []Resource{imgRes},
+		Files: []InstanceFile{{
+			Target:    "/run/secrets/db_password",
+			Content:   NewReaderFromBytes([]byte("super-secret-password")),
+			Mode:      0o600,
+			Overwrite: true,
+		}},
+	})
+	require.NoError(t, err)
+
+	inst, ok := instRes.(*Instance)
+	require.True(t, ok)
+
+	stack := NewStack(c)
+	stack.Add(imgRes, instRes)
+	require.NoError(t, stack.ForAction(ActionEnsure).Run(ctx, ActionEnsure, OptionCreate()))
+
+	require.NoError(t, inst.PushFiles(ctx, nil))
+	require.NoError(t, inst.PushFiles(ctx, nil))
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	ic, err := conn.GetInstanceFileSFTP(ctx, c.incusProject, inst.IncusName())
+	require.NoError(t, err)
+
+	defer func() { _ = ic.Close() }()
+
+	f, err := ic.Open("/run/secrets/db_password")
+	require.NoError(t, err)
+
+	defer func() { _ = f.Close() }()
+
+	content, err := io.ReadAll(f)
+	require.NoError(t, err)
+	assert.Equal(t, "super-secret-password", string(content), "the second push must not truncate the file")
 }
 
 func TestInstanceGroupAdd(t *testing.T) {

@@ -45,6 +45,12 @@ form.
 
 ### Fixed
 
+- Secret and config files keep their content when `up` starts their instance a
+  second time in the same run, which it does for a recreated instance it meets
+  again while that one is not running: the first push drained the content, so
+  the file was truncated to empty and a service like mariadb came up without its
+  passwords. (by @jochumdev)
+
 - A `post_start` hook runs as the user it names, `user: "0"` and
   `user: "root:wheel"` included, like a service's own `user:` does, instead of
   being refused unless it matched the instance's user. `privileged: true` still

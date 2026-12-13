@@ -1947,6 +1947,13 @@ func (r *Instance) pushFile(sftpConn *sftp.Client, file InstanceFile) error {
 		file.Content = fp
 	}
 
+	// An instance starting a second time in one process pushes its files
+	// again: the reader is drained by the first push and would truncate.
+	_, err := file.Content.Seek(0, io.SeekStart)
+	if err != nil {
+		return ErrCreate.Wrap(err)
+	}
+
 	// Resolve ownership: no owner falls back to the instance's oci.uid/oci.gid.
 	owner := file.Owner
 	if owner == nil {
@@ -1991,7 +1998,7 @@ func (r *Instance) pushFile(sftpConn *sftp.Client, file InstanceFile) error {
 		Type:    "file",
 	}
 
-	err := sftpCreateFile(r.client, sftpConn, file.Target, args, true)
+	err = sftpCreateFile(r.client, sftpConn, file.Target, args, true)
 	if err != nil {
 		return ErrCreate.Wrap(err)
 	}
