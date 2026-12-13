@@ -34,7 +34,7 @@
 
           env = {
             CGO_ENABLED = "1";
-            GOTOOLCHAIN = "go1.27.4";
+            GOTOOLCHAIN = "go1.27.5";
           };
         };
       };
