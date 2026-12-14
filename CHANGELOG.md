@@ -51,6 +51,12 @@ form.
 
 ### Fixed
 
+- `backup restore --name` selects a backup by its name instead of a timestamp.
+  (by @jochumdev)
+
+- `backup create --name` refuses to create a new backup when an existing backup
+  already uses the same name. (by @jochumdev)
+
 - A volume named with the compose `name:` is created under that name instead of
   its key: `name: photos` on the `data` volume is the Incus volume `vol-photos`,
   sanitized like a key and still prefixed. An external volume keeps using its
