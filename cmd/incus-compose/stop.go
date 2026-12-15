@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -21,11 +19,12 @@ type stopArgs struct {
 	WithDeps bool
 	// Force kills outright instead of shutting down within Timeout. This is
 	// what separates `kill` from `stop`.
-	Force   bool
-	Timeout time.Duration
-	Workers int
-	Debug   bool
-	Writer  io.Writer
+	Force    bool
+	Timeout  time.Duration
+	Workers  int
+	Debug    bool
+	Writer   io.Writer
+	Progress *progressRenderer
 }
 
 // stop stops the project's running services.
@@ -37,9 +36,11 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 	c.IgnoreError(client.ActionStop, client.ErrNotRunning)
 	c.IgnoreError(client.ActionStop, client.ErrNotEnsured)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	if args.Progress != nil {
+		args.Progress.Attach(c)
+	} else if !args.Debug {
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "stop")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -178,7 +179,7 @@ func newStopCommand(name, usage string) *cli.Command {
 				Force:    kill,
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
-				Writer:   cmd.Root().Writer,
+				Writer:   cmd.Root().ErrWriter,
 			}
 
 			if !kill {

@@ -46,7 +46,14 @@ func newRestartCommand() *cli.Command {
 			timeout := cmd.Duration("timeout")
 			workers := cmd.Root().Int("workers")
 			debug := cmd.Root().Bool("debug")
-			writer := cmd.Root().Writer
+			writer := cmd.Root().ErrWriter
+
+			var progress *progressRenderer
+			if !debug {
+				progress = newProgressRenderer(writer, progressMode(ctx), noColor(ctx), "restart")
+				progress.StartGlobal(ctx, c.Global())
+				defer progress.StopGlobal(c.Global())
+			}
 
 			// Each phase registers its own DNSWatcher.
 			errStop := stop(ctx, p, c.Clone(), stopArgs{
@@ -56,6 +63,7 @@ func newRestartCommand() *cli.Command {
 				Workers:  workers,
 				Debug:    debug,
 				Writer:   writer,
+				Progress: progress,
 			})
 
 			errStart := start(ctx, p, c.Clone(), startArgs{
@@ -65,6 +73,7 @@ func newRestartCommand() *cli.Command {
 				Workers:  workers,
 				Debug:    debug,
 				Writer:   writer,
+				Progress: progress,
 			})
 
 			return errors.Join(errStop, errStart)

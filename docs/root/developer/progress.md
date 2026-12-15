@@ -96,75 +96,65 @@ Two sources, two shapes:
   download runs as an opaque skopeo subprocess with no byte or percentage
   feedback. Render these with a spinner, not a bar.
 
-## Renderer (Reference Consumer)
+## Renderer (`internal/progress` and `cmd/incus-compose/progress.go`)
 
-`cmd/incus-compose/progress.go` is the canonical consumer. `startProgress`
-attaches it and returns a finish func:
+The rendering engine lives in `internal/progress`, and
+`cmd/incus-compose/progress.go` is a thin adapter bridging `client` hooks and
+callbacks to `progress.Processor`:
 
 ```go
-finish := startProgress(globalClient, client, os.Stderr)
-defer finish(success)
+progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "up")
+progress.Start(ctx, c)
+defer progress.Stop(c)
 ```
 
-Attaching does three things: registers the renderer as the progress handler,
-registers an `AddHookAfter` to mark lines done, and (in animate mode) reroutes
-log output above the live block. The finish func clears the handler, flushes the
-final frame, and restores log routing.
+`Start` activates the processor with the operation header name (e.g. `up`,
+`down`, `pull`), registers the client's `SetProgressHandler` callback plus
+`AddHookBefore`/`AddHookAfter` hooks, and - in TTY and JSON modes - routes
+`SwapStderr` through `proc.Writer()` so log lines never corrupt the live block.
+`Stop` detaches the progress handler, calls `proc.Done(!hasError)` (flushing any
+trailing partial log line and painting the final frame), and restores stderr.
 
-### Two Modes
+### Output Modes
 
-Selected once, from whether stderr is a real terminal:
+Selected via `--progress` (`INCUS_COMPOSE_PROGRESS`, default `auto`):
 
-- **Animate** (terminal) - repaints the whole block in place each frame: a
-  spinner ticker (120ms), progress bars, color, and cursor-up/clear sequences.
-- **Plain** (piped output) - emits one line per distinct status change, no
-  cursor control. Piped output and `NO_COLOR` both degrade to this cleanly.
+- **Auto** (default) - uses TTY when `out` is a real terminal and neither `CI`
+  nor `TERM=dumb` is set; otherwise falls back to Plain.
+- **TTY** - single-write diffed screen repaints on a 100ms ticker,
+  `[+] <op> done/total` header, display-cell width truncation (`go-runewidth`),
+  terminal height clamping (` ... N more`), progress bars, and per-row elapsed
+  timers. Uses Unicode glyphs when color is enabled and pure ASCII when
+  `NO_COLOR` or `--ansi never` is set.
+- **Plain** - line-oriented deduplicated output with no cursor control; logs
+  stay on stderr.
+- **JSON** - Docker Compose compatible NDJSON events (`id`, `status`, `text`,
+  `details`, `percent`), with log lines emitted as JSON log records.
+- **Quiet** - silences progress rows; logs stay on stderr.
 
-Color is gated on `noColor`; cursor movement is gated on `animate` - so the two
-concerns degrade independently:
+### Row Identity and Lifecycle
 
-```mermaid
-flowchart TD
-    S([startProgress]) --> T{stderr is a terminal?}
-    T -->|yes| A["animate<br/>repaint the block in place,<br/>spinner ticker 120ms, bars"]
-    T -->|no| P["plain<br/>one line per status change,<br/>no cursor control"]
-
-    A --> NC{"NO_COLOR, or --ansi never?"}
-    P --> NC
-    NC -->|yes| MONO[no color]
-    NC -->|no| COL[color]
-```
-
-### Line Identity and Ordering
-
-Lines are keyed by `action + "/" + IncusName()`, so a resource that goes through
-several actions (restart = stop then start) gets one line per action. Batches
-run in priority order, so images report done before instances.
+Rows are keyed per resource (`<kind> <name>`, with formatted byte size when the
+resource reports `Size() > 0`). As a resource moves through actions in a single
+command (e.g. `ensure` then `start` during `up`), the same row transitions in
+place (`Ensuring` -> `Ensured` -> `Starting` -> `Started`). Warnings
+(`client.Error` with `Severity() <= slog.LevelWarn`) render with warning status
+without marking the run failed; other errors mark the row failed and preserve
+error state on `Stop`.
 
 ### Log Interleaving
 
-While a live block is on screen, slog output would be overwritten by the next
-repaint. To avoid that, log records are routed through a `swapWriter` to a
-`bypassWriter` that prints whole lines _above_ the block (erase block, write,
-repaint below). Partial lines are buffered until their newline arrives so a torn
-write cannot split the block. Plain mode has no in-place block, so it skips
-this.
+In TTY and JSON modes, `SwapStderr` routes slog output into `proc.Writer()`,
+which buffers partial writes until `\n` (and flushes any trailing partial line
+on `Done`). In TTY mode, each completed log line erases the live block, prints
+the line above it, and repaints the block below.
 
 ### Concurrency
 
-Operations run in parallel, so `handle`, `markDone`, and the bypass writer all
-guard shared state with a single mutex. The spinner ticker takes the same lock
-before each repaint.
-
-### Constraints
-
-- **ASCII only** - the spinner is `- \ | /`; braille frames would violate the
-  no-non-ASCII rule and misrender in narrow terminals.
-- **Truncate to width** - every line is cut to the terminal width. A wrapped
-  line spans two rows and breaks the cursor-up repositioning, leaving stale
-  copies of the block behind.
-- **Clean final frame** - on success every line is marked done so the last frame
-  reads cleanly; on failure the last observed state is left in place.
+Operations run in parallel, so `handle`, `markStart`, and `markDone` synchronize
+lifecycle state on the adapter's mutex while `internal/progress` guards tree and
+screen state with its own mutex. `Stop` releases the adapter mutex before
+waiting for the TTY ticker goroutine to exit.
 
 ## See Also
 

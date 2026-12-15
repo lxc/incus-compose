@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -306,13 +304,23 @@ func newBackupCreateCommand() *cli.Command {
 				return nil
 			}
 
+			var progress *progressRenderer
+			if !cmd.Root().Bool("debug") {
+				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor(ctx), "backup")
+				progress.StartGlobal(ctx, c.Global())
+				defer progress.StopGlobal(c.Global())
+			}
+
+			startClient := c.Clone()
+
 			if !cmd.Bool("live") {
 				err = stop(ctx, p, c.Clone(), stopArgs{
 					Services: cmd.Args().Slice(),
 					Timeout:  2 * time.Minute,
 					Workers:  cmd.Root().Int("workers"),
 					Debug:    cmd.Root().Bool("debug"),
-					Writer:   cmd.Root().Writer,
+					Writer:   cmd.Root().ErrWriter,
+					Progress: progress,
 				})
 				if err != nil {
 					c.LogError("Stopping services for backup", "error", err)
@@ -320,11 +328,8 @@ func newBackupCreateCommand() *cli.Command {
 				}
 			}
 
-			var progress *progressRenderer
-			if !cmd.Root().Bool("debug") {
-				progress = newProgressRenderer(cmd.Root().Writer, noColor(ctx), isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(c)
-				defer progress.Stop(c)
+			if progress != nil {
+				progress.Attach(c)
 			}
 
 			order, err := p.ServiceOrder(false)
@@ -389,21 +394,22 @@ func newBackupCreateCommand() *cli.Command {
 				return errLogged.Wrap(err)
 			}
 
-			if progress != nil {
-				progress.Stop(c)
-			}
-
 			if !cmd.Bool("live") {
-				err = start(ctx, p, c.Clone(), startArgs{
+				err = start(ctx, p, startClient, startArgs{
 					Services: cmd.Args().Slice(),
 					Timeout:  2 * time.Minute,
 					Workers:  cmd.Root().Int("workers"),
 					Debug:    cmd.Root().Bool("debug"),
-					Writer:   cmd.Root().Writer,
+					Writer:   cmd.Root().ErrWriter,
+					Progress: progress,
 				})
 				if err != nil {
 					c.LogWarn("Restarting services after backup", "error", err)
 				}
+			}
+
+			if progress != nil {
+				progress.Stop(c)
 			}
 
 			return nil

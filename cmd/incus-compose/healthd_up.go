@@ -5,11 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -31,6 +29,7 @@ type healthdUpArgs struct {
 	Trace     bool
 	NoMetrics bool
 	Writer    io.Writer
+	Progress  *progressRenderer
 }
 
 // healthdUp points the project at a healthd, shared or its own.
@@ -90,9 +89,12 @@ func healthdUp(ctx context.Context, p *project.Project, c *client.Client, args h
 		"incus", healthdIncus, "network", params.network,
 		"workers", params.workers, "restart_workers", params.restartWorkers)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	progress := args.Progress
+	if progress != nil {
+		progress.Attach(c)
+	} else if !args.Debug {
+		progress = newProgressRenderer(args.Writer, progressMode(ctx), noColor, "healthd up")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -166,6 +168,9 @@ func healthdUp(ctx context.Context, p *project.Project, c *client.Client, args h
 
 	// A daemon another project already started is the normal case, not an error.
 	hc.IgnoreError(client.ActionStart, client.ErrRunning)
+	if progress != nil {
+		progress.Attach(hc)
+	}
 
 	stack := client.NewStack(hc, client.StackWorkers(params.stackWorkers), client.StackFailFast())
 
@@ -266,8 +271,8 @@ func healthdUpGlobal(ctx context.Context, gc *client.GlobalClient, cfg project.X
 	hc.LogDebug("Healthd", "scope", shared.HealthScopeGlobal, "image", params.image)
 
 	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor(ctx), isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(hc)
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor(ctx), "healthd up")
+		progress.Start(ctx, hc)
 		defer progress.Stop(hc)
 	}
 
@@ -474,7 +479,7 @@ func newHealthdUpCommand() *cli.Command {
 				Debug:     cmd.Root().Bool("debug"),
 				Trace:     cmd.Root().Bool("trace"),
 				NoMetrics: cmd.Bool("no-metrics"),
-				Writer:    cmd.Root().Writer,
+				Writer:    cmd.Root().ErrWriter,
 			}
 
 			// No compose file to read, so there is no project to mark and

@@ -119,8 +119,8 @@ func newHealthdDownCommand() *cli.Command {
 			c.IgnoreError(client.ActionDelete, client.ErrVolumeInUse)
 
 			if !cmd.Root().Bool("debug") {
-				progress := newProgressRenderer(cmd.Root().Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(c)
+				progress := newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor, "healthd down")
+				progress.Start(ctx, c)
 				defer progress.Stop(c)
 			}
 

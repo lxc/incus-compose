@@ -17,7 +17,6 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 	shellquote "github.com/kballard/go-shellquote"
 	"github.com/lxc/incus/v7/shared/util"
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -52,6 +51,7 @@ type runArgs struct {
 	Workers      int
 	Debug        bool
 	Writer       io.Writer
+	ErrWriter    io.Writer
 }
 
 // run creates a one-off instance from a service and executes the command in it.
@@ -85,8 +85,13 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		ServicePorts: args.ServicePorts || len(args.Publish) > 0,
 	}
 
-	// Before the renderer below, which pull() brings one of its own. The tools
-	// image is runTools' above, and a build is the ensure's further down.
+	var progress *progressRenderer
+	if !args.Debug {
+		progress = newProgressRenderer(args.ErrWriter, progressMode(ctx), noColor(ctx), "run")
+		progress.Start(ctx, c)
+		defer progress.Stop(c)
+	}
+
 	err = pull(ctx, p, c, pullArgs{
 		Services:        []string{args.Service},
 		WithDeps:        !args.NoDeps,
@@ -94,17 +99,11 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		Pull:            args.Pull,
 		Workers:         args.Workers,
 		Debug:           args.Debug,
-		Writer:          args.Writer,
+		Writer:          args.ErrWriter,
+		Progress:        progress,
 	})
 	if err != nil {
 		return err
-	}
-
-	var progress *progressRenderer
-	if !args.Debug {
-		progress = newProgressRenderer(args.Writer, noColor(ctx), isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
-		defer progress.Stop(c)
 	}
 
 	err = c.RegisterDNSWatcher()
@@ -583,6 +582,7 @@ func newRunCommand() *cli.Command {
 				Workers:      cmd.Root().Int("workers"),
 				Debug:        cmd.Root().Bool("debug"),
 				Writer:       cmd.Root().Writer,
+				ErrWriter:    cmd.Root().ErrWriter,
 			})
 		},
 	}

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -37,6 +35,7 @@ type downArgs struct {
 	// surviving instance — a recreate that exits 0 and changes nothing. A plain
 	// `down` stays best-effort.
 	ReportErrors bool
+	Progress     *progressRenderer
 }
 
 // down stops and removes the project's resources.
@@ -53,9 +52,11 @@ func down(ctx context.Context, p *project.Project, c *client.Client, args downAr
 	// Replicas of a service share one volume, so all but the last delete says this.
 	c.IgnoreError(client.ActionDelete, client.ErrVolumeInUse)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	if args.Progress != nil {
+		args.Progress.Attach(c)
+	} else if !args.Debug {
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "down")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -347,7 +348,7 @@ func newDownCommand() *cli.Command {
 				Workers:       cmd.Root().Int("workers"),
 				Debug:         cmd.Root().Bool("debug"),
 				Scale:         parseScale(cmd.StringSlice("scale")),
-				Writer:        cmd.Root().Writer,
+				Writer:        cmd.Root().ErrWriter,
 				Reverse:       true,
 				NoHealthd:     !usesHealthd,
 				NoDNS:         !usesDNS,
