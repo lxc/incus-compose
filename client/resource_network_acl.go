@@ -586,6 +586,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 	}
 
 	recipName := SanitizePeerName(project, r.IncusName())
+	cleaned := map[[2]string]bool{}
 	var errs error
 
 	for _, peer := range existing {
@@ -598,9 +599,50 @@ func (r *Network) deletePeers(ctx context.Context) error {
 		}
 
 		if targetProject != "" && targetNetwork != "" {
+			cleaned[[2]string{targetProject, targetNetwork}] = true
+
 			recipErr := conn.DeleteNetworkPeer(ctx, targetProject, targetNetwork, recipName)
 			if recipErr != nil &&
 				!incusApi.StatusErrorCheck(recipErr, http.StatusNotFound) &&
+				!strings.Contains(recipErr.Error(), "does not support") &&
+				!strings.Contains(recipErr.Error(), "in use") {
+				errs = errors.Join(errs, fmt.Errorf("deleting reciprocal network peer %q on %s/%s: %w", recipName, targetProject, targetNetwork, recipErr))
+			}
+		}
+	}
+
+	if r.Config.ACL != nil {
+		globalProj := SanitizeProjectName(r.client.Global().GlobalProject())
+		globalNet := r.client.Global().GlobalNetwork()
+
+		for ref, target := range r.Config.ACLNetworks {
+			if target == r {
+				continue
+			}
+
+			if globalNet != "" && target.client.IncusProject() == globalProj && target.IncusName() == globalNet {
+				r.client.LogWarn("ACL target references internal network", "network", r.Name(), "target", ref, "internal_network", globalNet)
+			}
+
+			if target.Config.External && !target.IsEnsured() {
+				_, lookupErr := target.LookupExternal()
+				if lookupErr != nil {
+					continue
+				}
+			}
+
+			targetProject := target.incusProject()
+			targetNetwork := target.IncusName()
+			if targetProject == "" || targetNetwork == "" || cleaned[[2]string{targetProject, targetNetwork}] {
+				continue
+			}
+
+			cleaned[[2]string{targetProject, targetNetwork}] = true
+
+			recipErr := conn.DeleteNetworkPeer(ctx, targetProject, targetNetwork, recipName)
+			if recipErr != nil &&
+				!incusApi.StatusErrorCheck(recipErr, http.StatusNotFound) &&
+				!incusApi.StatusErrorCheck(recipErr, http.StatusForbidden) &&
 				!strings.Contains(recipErr.Error(), "does not support") &&
 				!strings.Contains(recipErr.Error(), "in use") {
 				errs = errors.Join(errs, fmt.Errorf("deleting reciprocal network peer %q on %s/%s: %w", recipName, targetProject, targetNetwork, recipErr))

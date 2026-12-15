@@ -322,8 +322,16 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 	if r.Config.ACL != nil && len(r.Config.ACLNetworks) > 0 {
 		resolved = make(map[string]string, len(r.Config.ACLNetworks))
 		localOVN := r.Type(ctx) == "ovn"
+		globalProj := SanitizeProjectName(r.client.Global().GlobalProject())
+		globalNet := r.client.Global().GlobalNetwork()
 
 		for ref, target := range r.Config.ACLNetworks {
+			if globalNet != "" && target.client.IncusProject() == globalProj && target.IncusName() == globalNet {
+				err = ErrACLInternalNetwork.WithText(fmt.Sprintf("%q (%s)", ref, globalNet))
+
+				return r.client.hookAfter(ctx, ActionStart, r, options, err)
+			}
+
 			if !target.IsEnsured() {
 				ensureErr := target.Ensure(ctx, OptionCreate())
 				if ensureErr != nil {
@@ -334,19 +342,28 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 			}
 
 			if localOVN && target.Type(ctx) == "ovn" {
-				peerName := SanitizePeerName(target.incusProject(), target.IncusName())
-				peer := incusApi.NetworkPeersPost{
-					Name:          peerName,
-					TargetProject: target.incusProject(),
-					TargetNetwork: target.IncusName(),
-				}
+				targetProj := target.incusProject()
+				targetNet := target.IncusName()
+				peerName := SanitizePeerName(targetProj, targetNet)
 
-				if !slices.ContainsFunc(r.Config.Peers, func(p incusApi.NetworkPeersPost) bool {
-					return p.TargetProject == peer.TargetProject && p.TargetNetwork == peer.TargetNetwork
-				}) && !slices.ContainsFunc(extraPeers, func(p incusApi.NetworkPeersPost) bool {
-					return p.TargetProject == peer.TargetProject && p.TargetNetwork == peer.TargetNetwork
-				}) {
-					extraPeers = append(extraPeers, peer)
+				existingIdx := slices.IndexFunc(r.Config.Peers, func(p incusApi.NetworkPeersPost) bool {
+					return p.TargetProject == targetProj && p.TargetNetwork == targetNet
+				})
+				if existingIdx >= 0 {
+					peerName = SanitizeIncusName(r.Config.Peers[existingIdx].Name, -1)
+				} else {
+					extraIdx := slices.IndexFunc(extraPeers, func(p incusApi.NetworkPeersPost) bool {
+						return p.TargetProject == targetProj && p.TargetNetwork == targetNet
+					})
+					if extraIdx >= 0 {
+						peerName = SanitizeIncusName(extraPeers[extraIdx].Name, -1)
+					} else {
+						extraPeers = append(extraPeers, incusApi.NetworkPeersPost{
+							Name:          peerName,
+							TargetProject: targetProj,
+							TargetNetwork: targetNet,
+						})
+					}
 				}
 
 				recip := incusApi.NetworkPeersPost{
@@ -355,9 +372,9 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 					TargetNetwork: r.IncusName(),
 				}
 
-				recipErr := r.ensurePeerOn(ctx, target.incusProject(), target.IncusName(), recip)
+				recipErr := r.ensurePeerOn(ctx, targetProj, targetNet, recip)
 				if recipErr != nil {
-					err = fmt.Errorf("network %q: creating reciprocal peer on %s/%s: %w", r.Name(), target.incusProject(), target.IncusName(), recipErr)
+					err = fmt.Errorf("network %q: creating reciprocal peer on %s/%s: %w", r.Name(), targetProj, targetNet, recipErr)
 
 					return r.client.hookAfter(ctx, ActionStart, r, options, err)
 				}

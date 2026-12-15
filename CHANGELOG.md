@@ -55,6 +55,11 @@ form.
 
 ### Fixed
 
+- Network ACL rules targeting the internal global network (`icompose0`) now fail
+  cleanly on `up` without creating colliding peers, while `down` warns and
+  cleans up `ERRORED` reciprocal OVN peers on configured ACL target networks.
+  (by @jochumdev, #313)
+
 - On an Incus cluster with a node-local storage pool or bridge network, `up`
   discovers existing custom volumes (including image auto-volumes) across
   cluster members and places instances, sidecars (`ic-dns`, `ic-healthd`), and

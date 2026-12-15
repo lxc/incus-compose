@@ -33,10 +33,6 @@ const (
 	// globalHealthdProject is where the shared daemon lives, not configurable.
 	globalHealthdName = "ic-healthd"
 
-	// globalHealthdNetwork is the shared daemon's own bridge, so it depends on
-	// nothing about how the default project is set up.
-	globalHealthdNetwork = "icompose0"
-
 	// healthdVolume holds the daemon's generated cert and key.
 	healthdVolume = "ic-healthd"
 )
@@ -450,7 +446,7 @@ func healthdGetResources(c *client.Client, params healthdParams) (*client.Instan
 func parseHealthdNetwork(c *client.Client, network string, global bool) (sidecarNetworkRef, error) {
 	if network == "" {
 		if global {
-			return sidecarNetworkRef{name: globalHealthdNetwork, deflt: true, incusName: globalHealthdNetwork}, nil
+			return sidecarNetworkRef{name: defaultGlobalNetwork, deflt: true, incusName: defaultGlobalNetwork}, nil
 		}
 
 		return sidecarNetworkRef{name: "default", deflt: true}, nil

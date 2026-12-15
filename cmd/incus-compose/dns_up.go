@@ -251,7 +251,7 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 
 	// After the project networks, so their subnets can be read for the ACL.
 	if resolverNet != nil && len(projectNets) > 0 {
-		release, err := c.Global().Lock(ctx, "network/"+globalDNSNetwork, 30*time.Second)
+		release, err := c.Global().Lock(ctx, "network/"+defaultGlobalNetwork, 30*time.Second)
 		if err != nil {
 			c.LogError("Locking the shared DNS network", "error", err)
 			return errLogged.Wrap(err)
@@ -276,7 +276,7 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 					net.Config.Peers = append(net.Config.Peers, incusApi.NetworkPeersPost{
 						Name:          peer,
 						TargetProject: hc.IncusProject(),
-						TargetNetwork: globalDNSNetwork,
+						TargetNetwork: defaultGlobalNetwork,
 					})
 				}
 
@@ -306,7 +306,7 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 // the shared resolver's network. The resolver side is created first,
 // then the project side, ensuring Incus pairs them immediately with no races.
 func setupDNSACLs(ctx context.Context, c *client.Client, p *project.Project, resources map[string][]client.Resource, resolver *client.Client) (*client.Network, []*client.Network, error) {
-	resolverRes, err := resolver.Resource(client.KindNetwork, globalDNSNetwork, &client.NetworkConfig{OverrideName: globalDNSNetwork})
+	resolverRes, err := resolver.Resource(client.KindNetwork, defaultGlobalNetwork, &client.NetworkConfig{OverrideName: defaultGlobalNetwork})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -413,7 +413,7 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 		return nil
 	}
 
-	release, err := c.Global().Lock(ctx, "network/"+globalDNSNetwork, 30*time.Second)
+	release, err := c.Global().Lock(ctx, "network/"+defaultGlobalNetwork, 30*time.Second)
 	if err != nil {
 		c.LogError("Locking the shared DNS network", "error", err)
 		return err
@@ -431,7 +431,7 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 	}
 	defer sysClient.WarnError(sysClient.Done, "Failure during Client.Done()")
 
-	resolverRes, err := sysClient.Resource(client.KindNetwork, globalDNSNetwork, &client.NetworkConfig{OverrideName: globalDNSNetwork})
+	resolverRes, err := sysClient.Resource(client.KindNetwork, defaultGlobalNetwork, &client.NetworkConfig{OverrideName: defaultGlobalNetwork})
 	if err != nil {
 		return err
 	}

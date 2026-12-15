@@ -470,3 +470,232 @@ func TestNetworkACLNetworks_OVN(t *testing.T) {
 	require.NoError(t, RunAction(ctx, backNet, ActionDelete))
 	require.NoError(t, RunAction(ctx, frontNet, ActionDelete))
 }
+
+func TestNetworkStart_RejectsGlobalNetwork(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+
+	gc, err := NewTestClient(testContext(t))
+	require.NoError(t, err)
+
+	gc.config.GlobalNetwork = "icompose0"
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	name := "net-acl-global-" + strings.ToLower(shared.RandString(12))
+
+	c, err := gc.EnsureProject(name, EnsureProjectWithCreate(), EnsureProjectWithNetworkDriver("ovn"))
+	require.NoError(t, err)
+	require.NoError(t, c.Open())
+	deleteProjectOnCleanup(t, gc, name)
+	t.Cleanup(func() { _ = c.Done() })
+
+	globalClient, err := gc.EnsureProject(gc.GlobalProject(), EnsureProjectWithCreate())
+	require.NoError(t, err)
+
+	globalRes, err := globalClient.Resource(KindNetwork, "icompose0", &NetworkConfig{External: true})
+	require.NoError(t, err)
+	globalNet, ok := globalRes.(*Network)
+	require.True(t, ok)
+
+	for _, ref := range []string{gc.GlobalProject() + ":icompose0", "dns-alias"} {
+		t.Run(ref, func(t *testing.T) {
+			netName := "app-" + strings.ToLower(shared.RandString(6))
+			acl := &incusApi.NetworkACLsPost{
+				NetworkACLPost: incusApi.NetworkACLPost{Name: netName + "-acl"},
+				NetworkACLPut: incusApi.NetworkACLPut{
+					Egress: []incusApi.NetworkACLRule{{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     ref,
+						Protocol:        "udp",
+						DestinationPort: "53",
+					}},
+				},
+			}
+
+			res, err := c.Resource(KindNetwork, netName, &NetworkConfig{
+				Type:        "ovn",
+				ACL:         acl,
+				ACLNetworks: map[string]*Network{ref: globalNet},
+			})
+			require.NoError(t, err)
+			appNet, ok := res.(*Network)
+			require.True(t, ok)
+
+			require.NoError(t, RunAction(ctx, appNet, ActionEnsure, OptionCreate()))
+
+			err = RunAction(ctx, appNet, ActionStart)
+			require.ErrorIs(t, err, ErrACLInternalNetwork)
+
+			var cErr *Error
+			require.ErrorAs(t, err, &cErr)
+			assert.Equal(t, SeverityError, cErr.Severity())
+
+			require.NoError(t, RunAction(ctx, appNet, ActionDelete))
+		})
+	}
+}
+
+func TestNetworkStart_ReusesExistingPeerName(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+
+	gc, err := NewTestClient(testContext(t))
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	name := "net-acl-peername-" + strings.ToLower(shared.RandString(12))
+
+	c, err := gc.EnsureProject(name, EnsureProjectWithCreate(), EnsureProjectWithNetworkDriver("ovn"))
+	require.NoError(t, err)
+	require.NoError(t, c.Open())
+	deleteProjectOnCleanup(t, gc, name)
+	t.Cleanup(func() { _ = c.Done() })
+
+	netARes, err := c.Resource(KindNetwork, "neta", &NetworkConfig{Type: "ovn"})
+	require.NoError(t, err)
+	netA, ok := netARes.(*Network)
+	require.True(t, ok)
+
+	require.NoError(t, RunAction(ctx, netA, ActionEnsure, OptionCreate()))
+	require.NoError(t, RunAction(ctx, netA, ActionStart))
+
+	acl := &incusApi.NetworkACLsPost{
+		NetworkACLPost: incusApi.NetworkACLPost{Name: "netb-acl"},
+		NetworkACLPut: incusApi.NetworkACLPut{
+			Egress: []incusApi.NetworkACLRule{{
+				Action:          "allow",
+				State:           "enabled",
+				Destination:     "neta",
+				Protocol:        "tcp",
+				DestinationPort: "5432",
+			}},
+		},
+	}
+
+	netBRes, err := c.Resource(KindNetwork, "netb", &NetworkConfig{
+		Type:        "ovn",
+		ACL:         acl,
+		ACLNetworks: map[string]*Network{"neta": netA},
+		Peers: []incusApi.NetworkPeersPost{{
+			Name:          "custom_peer_name",
+			TargetProject: netA.incusProject(),
+			TargetNetwork: netA.IncusName(),
+		}},
+	})
+	require.NoError(t, err)
+	netB, ok := netBRes.(*Network)
+	require.True(t, ok)
+
+	require.NoError(t, RunAction(ctx, netB, ActionEnsure, OptionCreate()))
+	require.NoError(t, RunAction(ctx, netB, ActionStart))
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	got, _, err := conn.GetNetworkACL(ctx, netB.incusProject(), "netb-acl")
+	require.NoError(t, err)
+	require.Len(t, got.Egress, 1)
+	assert.Equal(t, "@"+netB.IncusName()+"/custom-peer-name", got.Egress[0].Destination)
+
+	peer, _, err := conn.GetNetworkPeer(ctx, netB.incusProject(), netB.IncusName(), "custom-peer-name")
+	require.NoError(t, err)
+	assert.Equal(t, incusApi.NetworkStatusCreated, peer.Status)
+
+	require.NoError(t, RunAction(ctx, netB, ActionDelete))
+	require.NoError(t, RunAction(ctx, netA, ActionDelete))
+}
+
+func TestNetworkDeletePeers_ErroredReciprocal(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+
+	gc, err := NewTestClient(testContext(t))
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	name := "net-acl-errored-" + strings.ToLower(shared.RandString(12))
+
+	c, err := gc.EnsureProject(name, EnsureProjectWithCreate(), EnsureProjectWithNetworkDriver("ovn"))
+	require.NoError(t, err)
+	require.NoError(t, c.Open())
+	deleteProjectOnCleanup(t, gc, name)
+	t.Cleanup(func() { _ = c.Done() })
+
+	netARes, err := c.Resource(KindNetwork, "neta", &NetworkConfig{Type: "ovn"})
+	require.NoError(t, err)
+	netA, ok := netARes.(*Network)
+	require.True(t, ok)
+
+	acl := &incusApi.NetworkACLsPost{
+		NetworkACLPost: incusApi.NetworkACLPost{Name: "netb-acl"},
+		NetworkACLPut: incusApi.NetworkACLPut{
+			Egress: []incusApi.NetworkACLRule{{
+				Action:          "allow",
+				State:           "enabled",
+				Destination:     "neta",
+				Protocol:        "tcp",
+				DestinationPort: "5432",
+			}},
+		},
+	}
+
+	netBRes, err := c.Resource(KindNetwork, "netb", &NetworkConfig{
+		Type:        "ovn",
+		ACL:         acl,
+		ACLNetworks: map[string]*Network{"neta": netA},
+	})
+	require.NoError(t, err)
+	netB, ok := netBRes.(*Network)
+	require.True(t, ok)
+
+	require.NoError(t, RunAction(ctx, netA, ActionEnsure, OptionCreate()))
+	require.NoError(t, RunAction(ctx, netB, ActionEnsure, OptionCreate()))
+	require.NoError(t, RunAction(ctx, netA, ActionStart))
+	require.NoError(t, RunAction(ctx, netB, ActionStart))
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	// Detach ACL and delete netB's local peer so netA's mate becomes ERRORED with
+	// empty TargetProject/TargetNetwork.
+	require.NoError(t, netB.deleteACLs(ctx))
+	localPeer := SanitizePeerName(netA.incusProject(), netA.IncusName())
+	require.NoError(t, conn.DeleteNetworkPeer(ctx, netB.incusProject(), netB.IncusName(), localPeer))
+
+	recipName := SanitizePeerName(netB.incusProject(), netB.IncusName())
+	erroredPeer, _, err := conn.GetNetworkPeer(ctx, netA.incusProject(), netA.IncusName(), recipName)
+	require.NoError(t, err)
+	assert.Equal(t, incusApi.NetworkStatusErrored, erroredPeer.Status)
+	assert.Empty(t, erroredPeer.TargetProject)
+	assert.Empty(t, erroredPeer.TargetNetwork)
+
+	require.NoError(t, RunAction(ctx, netB, ActionDelete))
+
+	remaining, err := conn.GetNetworkPeers(ctx, netA.incusProject(), netA.IncusName())
+	require.NoError(t, err)
+	assert.Empty(t, remaining)
+
+	require.NoError(t, RunAction(ctx, netA, ActionDelete))
+}

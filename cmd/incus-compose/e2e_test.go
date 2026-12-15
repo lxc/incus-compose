@@ -1632,6 +1632,72 @@ networks:
 	assert.Equal(t, incusApi.NetworkStatusCreated, recip.Status)
 }
 
+func TestE2ENetworkACL_RejectsGlobalNetwork(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+	testlib.SkipNoExtension(t, shared.Incus75Extension, "Network ACLs require incus 7.5")
+
+	ctx := t.Context()
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  app:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+    networks:
+      - appnet
+
+networks:
+  appnet:
+    driver: ovn
+    x-incus-compose:
+      acl:
+        default:
+          egress: drop
+        egress:
+          - to: incus-compose:icompose0
+            ports: ["53/udp", "53/tcp"]
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd")
+	require.Error(t, err, "up must refuse ACL targeting icompose0")
+	assert.Contains(t, stderr, defaultGlobalNetwork)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	incusProj := client.SanitizeProjectName(pn)
+	appIncusName := client.SanitizeNetworkName(strings.ToLower(pn), "ic-", "appnet")
+	recipName := client.SanitizePeerName(incusProj, appIncusName)
+
+	peers, err := conn.GetNetworkPeers(ctx, defaultGlobalProject, defaultGlobalNetwork)
+	if err == nil {
+		for _, peer := range peers {
+			assert.NotEqual(t, recipName, peer.Name, "must not leave ACL peer on icompose0")
+		}
+	}
+
+	_, downStderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err, "down must succeed even while the offending rule is still in compose.yaml")
+	assert.Contains(t, downStderr, "ACL target references internal network")
+}
+
 // TestE2ELogsServiceFilter verifies that `logs [SERVICE...]` filters to the
 // named services (including scaled replicas) and rejects unknown service names.
 func TestE2ELogsServiceFilter(t *testing.T) {

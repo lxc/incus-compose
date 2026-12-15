@@ -32,9 +32,9 @@ func TestParseHealthdNetwork(t *testing.T) {
 			network: "",
 			global:  true,
 			want: sidecarNetworkRef{
-				name:      globalHealthdNetwork,
+				name:      defaultGlobalNetwork,
 				deflt:     true,
-				incusName: globalHealthdNetwork,
+				incusName: defaultGlobalNetwork,
 			},
 		},
 		{
@@ -211,9 +211,9 @@ func TestSidecarEnsureNetwork_GlobalDHCPRanges(t *testing.T) {
 	require.NoError(t, err)
 
 	ref := sidecarNetworkRef{
-		name:      globalHealthdNetwork,
+		name:      defaultGlobalNetwork,
 		deflt:     true,
-		incusName: globalHealthdNetwork,
+		incusName: defaultGlobalNetwork,
 	}
 
 	net, err := sidecarEnsureNetwork(ctx, c, ref, "test")

@@ -91,7 +91,7 @@ func TestE2EHealthdGlobalScope(t *testing.T) {
 	inst, _, err := conn.GetInstance(ctx, hc.IncusProject(), globalHealthdName, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "disk", inst.Devices["root"]["type"])
-	assert.Equal(t, globalHealthdNetwork, inst.Devices["eth0"]["network"])
+	assert.Equal(t, defaultGlobalNetwork, inst.Devices["eth0"]["network"])
 
 	waitHealthy(t, c, "web-1")
 
@@ -516,10 +516,10 @@ func TestE2EUpgradeNonOVNToOVN(t *testing.T) {
 	require.NoError(t, err)
 
 	_ = gc.DeleteProject(defaultGlobalProject, true)
-	_ = conn.DeleteNetwork(ctx, "default", globalHealthdNetwork)
+	_ = conn.DeleteNetwork(ctx, "default", defaultGlobalNetwork)
 
 	err = conn.CreateNetwork(ctx, "default", incusApi.NetworksPost{
-		Name: globalHealthdNetwork,
+		Name: defaultGlobalNetwork,
 		Type: "bridge",
 	}, nil)
 	require.NoError(t, err)
@@ -534,14 +534,14 @@ func TestE2EUpgradeNonOVNToOVN(t *testing.T) {
 	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", healthdScopeCompose(t), "up", "--detach")
 	require.NoError(t, err)
 
-	_, _, err = conn.GetNetwork(ctx, "default", globalHealthdNetwork)
+	_, _, err = conn.GetNetwork(ctx, "default", defaultGlobalNetwork)
 	assert.Error(t, err, "legacy bridge icompose0 in default must be deleted")
 
 	proj, _, err := conn.GetProject(ctx, defaultGlobalProject)
 	require.NoError(t, err)
 	assert.Equal(t, "true", proj.Config["features.networks"], "global project must have features.networks")
 
-	net, _, err := conn.GetNetwork(ctx, defaultGlobalProject, globalHealthdNetwork)
+	net, _, err := conn.GetNetwork(ctx, defaultGlobalProject, defaultGlobalNetwork)
 	require.NoError(t, err)
 	assert.Equal(t, "ovn", net.Type, "icompose0 must be an OVN network")
 	assert.NotEmpty(t, net.Config["ipv4.dhcp.ranges"], "icompose0 must have ipv4.dhcp.ranges configured")

@@ -35,9 +35,9 @@ func TestParseDNSNetwork(t *testing.T) {
 			network: "",
 			global:  true,
 			want: sidecarNetworkRef{
-				name:      globalDNSNetwork,
+				name:      defaultGlobalNetwork,
 				deflt:     true,
-				incusName: globalDNSNetwork,
+				incusName: defaultGlobalNetwork,
 			},
 		},
 		{
