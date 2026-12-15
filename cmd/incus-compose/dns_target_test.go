@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
@@ -106,11 +107,23 @@ func TestMatchDNSScope(t *testing.T) {
 	}
 }
 
-func TestResolveDNSIPWhenNoDNS(t *testing.T) {
+func TestResolveDNSIPsWhenNoDNS(t *testing.T) {
 	t.Parallel()
 
 	c := client.NewOfflineClient(t.Context(), "default")
-	ip, err := resolveDNSIP(t.Context(), c, time.Second)
+	addrs, err := resolveDNSIPs(t.Context(), c, time.Second)
 	require.Error(t, err)
-	assert.Empty(t, ip)
+	assert.Empty(t, addrs)
+}
+
+func TestFormatHostCIDRs(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "", formatHostCIDRs(nil))
+	assert.Equal(t, "10.40.0.53/32", formatHostCIDRs([]netip.Addr{netip.MustParseAddr("10.40.0.53")}))
+	assert.Equal(t, "fd42::53/128", formatHostCIDRs([]netip.Addr{netip.MustParseAddr("fd42::53")}))
+	assert.Equal(t, "10.40.0.53/32,fd42::53/128", formatHostCIDRs([]netip.Addr{
+		netip.MustParseAddr("10.40.0.53"),
+		netip.MustParseAddr("fd42::53"),
+	}))
 }

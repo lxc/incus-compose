@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/avast/retry-go/v5"
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1696,6 +1700,169 @@ networks:
 	_, downStderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
 	require.NoError(t, err, "down must succeed even while the offending rule is still in compose.yaml")
 	assert.Contains(t, downStderr, "ACL target references internal network")
+}
+
+func TestE2ENetworkACL_DNS_OVN(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+	testlib.SkipNoExtension(t, shared.Incus75Extension, "Network ACLs require incus 7.5")
+
+	ctx := t.Context()
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  app:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+    networks:
+      - appnet
+
+networks:
+  appnet:
+    driver: ovn
+    x-incus-compose:
+      acl:
+        default:
+          ingress: reject
+          egress: reject
+        egress:
+          - to: "@ic-dns"
+            ports: ["53/udp", "53/tcp"]
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-healthd")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	dnsAddrs, err := resolveDNSIPs(ctx, c, 30*time.Second)
+	require.NoError(t, err)
+	wantSubject := formatHostCIDRs(dnsAddrs)
+
+	incusProj := c.IncusProject()
+	appIncusName := client.SanitizeNetworkName(strings.ToLower(pn), "ic-", "appnet")
+
+	acl, _, err := conn.GetNetworkACL(ctx, incusProj, appIncusName)
+	require.NoError(t, err)
+	require.Len(t, acl.Egress, 2)
+	assert.Equal(t, wantSubject, acl.Egress[0].Destination)
+	assert.Equal(t, "udp", acl.Egress[0].Protocol)
+	assert.Equal(t, "53", acl.Egress[0].DestinationPort)
+	assert.Equal(t, wantSubject, acl.Egress[1].Destination)
+	assert.Equal(t, "tcp", acl.Egress[1].Protocol)
+	assert.Equal(t, "53", acl.Egress[1].DestinationPort)
+
+	err = retry.New(
+		retry.Context(ctx),
+		retry.Attempts(15),
+		retry.Delay(500*time.Millisecond),
+		retry.DelayType(retry.FixedDelay),
+		retry.LastErrorOnly(true),
+	).Do(func() error {
+		stdout := &bytes.Buffer{}
+		stderr := &bytes.Buffer{}
+		updates, execErr := conn.ExecInstance(ctx, incusProj, "app-1", incusApi.InstanceExecPost{
+			Command: []string{"nslookup", "app"},
+		}, &iclient.InstanceExecArgs{Stdout: stdout, Stderr: stderr})
+		if execErr != nil {
+			return execErr
+		}
+
+		op, waitErr := iclient.WaitOperation(ctx, updates)
+		if waitErr != nil {
+			return waitErr
+		}
+
+		code, ok := op.Metadata["return"].(float64)
+		if !ok || int(code) != 0 {
+			return fmt.Errorf("nslookup failed (exit %v): stdout=%q, stderr=%q", op.Metadata["return"], stdout.String(), stderr.String())
+		}
+
+		return nil
+	})
+	require.NoError(t, err, "container with default egress reject and @ic-dns allow rule must resolve via ic-dns")
+}
+
+func TestE2ENetworkACL_DNS_Disabled(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+	testlib.SkipNoExtension(t, shared.Incus75Extension, "Network ACLs require incus 7.5")
+
+	ctx := t.Context()
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  app:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+    networks:
+      - appnet
+
+networks:
+  appnet:
+    driver: ovn
+    x-incus-compose:
+      acl:
+        default:
+          ingress: reject
+          egress: reject
+        egress:
+          - to: "@ic-dns"
+            ports: ["53/udp", "53/tcp"]
+          - to: 203.0.113.10/32
+            ports: ["443/tcp"]
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--no-dns")
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "Skipping ACL rule for unresolved target")
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	incusProj := c.IncusProject()
+	appIncusName := client.SanitizeNetworkName(strings.ToLower(pn), "ic-", "appnet")
+
+	acl, _, err := conn.GetNetworkACL(ctx, incusProj, appIncusName)
+	require.NoError(t, err)
+	require.Len(t, acl.Egress, 1, "unresolved @ic-dns rules must be omitted, not widened to any")
+	assert.Equal(t, "203.0.113.10/32", acl.Egress[0].Destination)
+	assert.Equal(t, "443", acl.Egress[0].DestinationPort)
 }
 
 // TestE2ELogsServiceFilter verifies that `logs [SERVICE...]` filters to the

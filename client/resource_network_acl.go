@@ -95,7 +95,7 @@ func (r *Network) defaultACL() incusApi.NetworkACLsPost {
 
 // ensureACLs creates or updates the network's ACLs and attaches them. An OVN
 // network always gets the default posture; Config.ACL adds the caller's rules.
-func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) error {
+func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string, unresolved map[string]bool) error {
 	if !r.client.Global().HasExtension(shared.Incus75Extension) {
 		return nil
 	}
@@ -121,20 +121,32 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 
 		acl := *r.Config.ACL
 		acl.Name = SanitizeIncusName(acl.Name, -1)
-		if len(resolved) > 0 {
-			acl.Ingress = slices.Clone(r.Config.ACL.Ingress)
-			for i := range acl.Ingress {
-				if sub, ok := resolved[acl.Ingress[i].Source]; ok {
-					acl.Ingress[i].Source = sub
+		if len(resolved) > 0 || len(unresolved) > 0 {
+			ingress := make([]incusApi.NetworkACLRule, 0, len(r.Config.ACL.Ingress))
+			for _, rule := range r.Config.ACL.Ingress {
+				if unresolved[rule.Source] {
+					continue
 				}
+				sub, ok := resolved[rule.Source]
+				if ok {
+					rule.Source = sub
+				}
+				ingress = append(ingress, rule)
 			}
+			acl.Ingress = ingress
 
-			acl.Egress = slices.Clone(r.Config.ACL.Egress)
-			for i := range acl.Egress {
-				if sub, ok := resolved[acl.Egress[i].Destination]; ok {
-					acl.Egress[i].Destination = sub
+			egress := make([]incusApi.NetworkACLRule, 0, len(r.Config.ACL.Egress))
+			for _, rule := range r.Config.ACL.Egress {
+				if unresolved[rule.Destination] {
+					continue
 				}
+				sub, ok := resolved[rule.Destination]
+				if ok {
+					rule.Destination = sub
+				}
+				egress = append(egress, rule)
 			}
+			acl.Egress = egress
 		}
 		acls = append(acls, acl)
 	}

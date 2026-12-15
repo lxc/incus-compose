@@ -347,6 +347,7 @@ func newUpCommand() *cli.Command {
 			// project's networks, so it has to take the DNS sidecar and wiring
 			// attached to them down too, or the delete fails with "in use".
 			var dnsConfigs map[string]string
+			var dnsSubject string
 			if cmd.Bool("no-dns") {
 				p.ClientConfig.DNS.Disabled = true
 			}
@@ -366,11 +367,13 @@ func newUpCommand() *cli.Command {
 					return err
 				}
 
-				dnsIP, err := resolveDNSIP(ctx, c, cmd.Duration("timeout"))
+				dnsAddrs, err := resolveDNSIPs(ctx, c, cmd.Duration("timeout"))
 				if err != nil {
 					c.LogError("Getting dns daemon IP", "error", err)
 					return errLogged.Wrap(err)
 				}
+				dnsIP := dnsAddrs[0].String()
+				dnsSubject = formatHostCIDRs(dnsAddrs)
 
 				zone := p.ClientConfig.DNS.Zone
 				if zone == "" {
@@ -507,6 +510,8 @@ func newUpCommand() *cli.Command {
 					}
 				}
 			}
+
+			stampDNSACLSubject(myResources, dnsSubject)
 
 			// Start
 			startFilter := func(r client.Resource) bool {

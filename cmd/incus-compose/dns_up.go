@@ -738,7 +738,11 @@ func dnsEnsure(ctx context.Context, hc *client.Client, stack *client.Stack, para
 		}
 	}
 
-	err = stack.ForActionF(client.ActionStart, needed).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout), client.OptionNoHealthd())
+	startNeeded := func(r client.Resource) bool {
+		return r.Kind() != client.KindNetwork && needed(r)
+	}
+
+	err = stack.ForActionF(client.ActionStart, startNeeded).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout), client.OptionNoHealthd())
 	if err != nil {
 		hc.LogError("Starting dns resources", "error", err)
 		return errLogged.Wrap(err)

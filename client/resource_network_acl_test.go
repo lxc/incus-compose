@@ -823,3 +823,117 @@ func TestNetworkEnsurePeer_ExternalOVN(t *testing.T) {
 		assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound))
 	})
 }
+
+func TestNetworkACLSubjects(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+
+	t.Run("resolved single and dual-stack subjects", func(t *testing.T) {
+		t.Parallel()
+
+		c := newRandomTestClient(t, "net-acl-subj-")
+
+		acl := &incusApi.NetworkACLsPost{
+			NetworkACLPost: incusApi.NetworkACLPost{Name: "dns-acl"},
+			NetworkACLPut: incusApi.NetworkACLPut{
+				Egress: []incusApi.NetworkACLRule{
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     shared.ACLTargetDNS,
+						Protocol:        "udp",
+						DestinationPort: "53",
+					},
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     shared.ACLTargetDNS,
+						Protocol:        "tcp",
+						DestinationPort: "53",
+					},
+				},
+			},
+		}
+
+		res, err := c.Resource(KindNetwork, "acl-net", &NetworkConfig{
+			ACL:         acl,
+			ACLSubjects: map[string]string{shared.ACLTargetDNS: "10.40.0.53/32"},
+		})
+		require.NoError(t, err)
+
+		net, ok := res.(*Network)
+		require.True(t, ok)
+		require.NoError(t, RunAction(ctx, net, ActionEnsure, OptionCreate()))
+		require.NoError(t, RunAction(ctx, net, ActionStart))
+
+		conn, err := c.Connection()
+		require.NoError(t, err)
+
+		got, _, err := conn.GetNetworkACL(ctx, net.IncusProject(), "dns-acl")
+		require.NoError(t, err)
+		require.Len(t, got.Egress, 2)
+		assert.Equal(t, "10.40.0.53/32", got.Egress[0].Destination)
+		assert.Equal(t, "udp", got.Egress[0].Protocol)
+		assert.Equal(t, "10.40.0.53/32", got.Egress[1].Destination)
+		assert.Equal(t, "tcp", got.Egress[1].Protocol)
+
+		// Update to dual-stack subject and re-run Start; original Config.ACL rules must remain intact.
+		net.Config.ACLSubjects[shared.ACLTargetDNS] = "10.40.0.53/32,fd42::53/128"
+		require.NoError(t, RunAction(ctx, net, ActionStart))
+
+		got, _, err = conn.GetNetworkACL(ctx, net.IncusProject(), "dns-acl")
+		require.NoError(t, err)
+		require.Len(t, got.Egress, 2)
+		assert.Equal(t, "10.40.0.53/32,fd42::53/128", got.Egress[0].Destination)
+		assert.Equal(t, "10.40.0.53/32,fd42::53/128", got.Egress[1].Destination)
+	})
+
+	t.Run("unresolved subject omits rule instead of widening to any", func(t *testing.T) {
+		t.Parallel()
+
+		c := newRandomTestClient(t, "net-acl-unres-")
+
+		acl := &incusApi.NetworkACLsPost{
+			NetworkACLPost: incusApi.NetworkACLPost{Name: "unres-acl"},
+			NetworkACLPut: incusApi.NetworkACLPut{
+				Egress: []incusApi.NetworkACLRule{
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     shared.ACLTargetDNS,
+						Protocol:        "udp",
+						DestinationPort: "53",
+					},
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     "203.0.113.10/32",
+						Protocol:        "tcp",
+						DestinationPort: "443",
+					},
+				},
+			},
+		}
+
+		res, err := c.Resource(KindNetwork, "acl-net", &NetworkConfig{
+			ACL:         acl,
+			ACLSubjects: map[string]string{shared.ACLTargetDNS: ""},
+		})
+		require.NoError(t, err)
+
+		net, ok := res.(*Network)
+		require.True(t, ok)
+		require.NoError(t, RunAction(ctx, net, ActionEnsure, OptionCreate()))
+		require.NoError(t, RunAction(ctx, net, ActionStart))
+
+		conn, err := c.Connection()
+		require.NoError(t, err)
+
+		got, _, err := conn.GetNetworkACL(ctx, net.IncusProject(), "unres-acl")
+		require.NoError(t, err)
+		require.Len(t, got.Egress, 1, "unresolved @ic-dns rule must be omitted, not widened to any")
+		assert.Equal(t, "203.0.113.10/32", got.Egress[0].Destination)
+		assert.Equal(t, "443", got.Egress[0].DestinationPort)
+	})
+}

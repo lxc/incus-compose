@@ -36,6 +36,11 @@ form.
 - `ps` shows published ports, in a `PORTS` column and a `ports` JSON field, as
   `0.0.0.0:49153->8888/tcp`. (by @tallica)
 
+- Network ACL rules accept `"@ic-dns"` as a `from`/`to` target, resolved to the
+  running ic-dns sidecar's addresses, so DNS keeps working with
+  `acl.default.egress: reject` without hardcoding the sidecar IP. (by
+  @jochumdev, #314)
+
 - An instance can run another image than its service while
   `user.incus-compose.image-override` is set; `up` no longer recreates it on the
   service's image, and recreates it on the override when the rest of the service

@@ -56,6 +56,10 @@ type NetworkConfig struct {
 	// resources so Start can resolve them to peers or CIDRs after Ensure.
 	ACLNetworks map[string]*Network
 
+	// ACLSubjects maps symbolic non-network ACL targets (such as `@ic-dns`)
+	// to their resolved Incus ACL subjects before Start.
+	ACLSubjects map[string]string
+
 	// Peers are the peer relationships to create on this network.
 	Peers []incusApi.NetworkPeersPost
 }
@@ -317,6 +321,7 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 	}
 
 	var resolved map[string]string
+	var unresolved map[string]bool
 	var extraPeers []incusApi.NetworkPeersPost
 
 	if r.Config.ACL != nil && len(r.Config.ACLNetworks) > 0 {
@@ -399,12 +404,31 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 		}
 	}
 
+	if r.Config.ACL != nil && len(r.Config.ACLSubjects) > 0 {
+		for ref, sub := range r.Config.ACLSubjects {
+			if sub == "" {
+				r.client.LogWarn("Skipping ACL rule for unresolved target", "network", r.Name(), "target", ref)
+				if unresolved == nil {
+					unresolved = map[string]bool{}
+				}
+				unresolved[ref] = true
+
+				continue
+			}
+
+			if resolved == nil {
+				resolved = make(map[string]string, len(r.Config.ACLSubjects))
+			}
+			resolved[ref] = sub
+		}
+	}
+
 	err = r.ensurePeers(ctx, extraPeers...)
 	if err != nil {
 		return r.client.hookAfter(ctx, ActionStart, r, options, err)
 	}
 
-	err = r.ensureACLs(ctx, resolved)
+	err = r.ensureACLs(ctx, resolved, unresolved)
 
 	return r.client.hookAfter(ctx, ActionStart, r, options, err)
 }
