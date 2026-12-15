@@ -55,6 +55,11 @@ form.
 
 ### Fixed
 
+- External OVN networks are now peered on both sides with `icompose0` when using
+  global `ic-dns` (and unpeered on `down` when no other project still has
+  instances on the network), without modifying the external network's ACLs or
+  config. (by @jochumdev, #312)
+
 - Network ACL rules targeting the internal global network (`icompose0`) now fail
   cleanly on `up` without creating colliding peers, while `down` warns and
   cleans up `ERRORED` reciprocal OVN peers on configured ACL target networks.

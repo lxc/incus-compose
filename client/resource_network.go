@@ -342,7 +342,7 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 			}
 
 			if localOVN && target.Type(ctx) == "ovn" {
-				targetProj := target.incusProject()
+				targetProj := target.IncusProject()
 				targetNet := target.IncusName()
 				peerName := SanitizePeerName(targetProj, targetNet)
 
@@ -367,12 +367,12 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 				}
 
 				recip := incusApi.NetworkPeersPost{
-					Name:          SanitizePeerName(r.incusProject(), r.IncusName()),
-					TargetProject: r.incusProject(),
+					Name:          SanitizePeerName(r.IncusProject(), r.IncusName()),
+					TargetProject: r.IncusProject(),
 					TargetNetwork: r.IncusName(),
 				}
 
-				recipErr := r.ensurePeerOn(ctx, targetProj, targetNet, recip)
+				recipErr := r.ensurePeerOn(ctx, targetProj, targetNet, recip, false)
 				if recipErr != nil {
 					err = fmt.Errorf("network %q: creating reciprocal peer on %s/%s: %w", r.Name(), targetProj, targetNet, recipErr)
 
@@ -409,7 +409,8 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 	return r.client.hookAfter(ctx, ActionStart, r, options, err)
 }
 
-func (r *Network) incusProject() string {
+// IncusProject returns the Incus project that owns this network.
+func (r *Network) IncusProject() string {
 	if r.client.FeaturesNetworks() {
 		return r.client.incusProject
 	}
@@ -426,7 +427,7 @@ func (r *Network) readProject() string {
 		return r.client.incusProject
 	}
 
-	return r.incusProject()
+	return r.IncusProject()
 }
 
 // get fetches the network under name, whose daemon-side name it publishes.
@@ -488,7 +489,7 @@ func (r *Network) create(ctx context.Context) error {
 		}
 	}
 
-	proj := r.incusProject()
+	proj := r.IncusProject()
 	if r.client.Global().IsClustered() && r.Config.Type != "ovn" {
 		members, membersErr := r.client.Global().ClusterMembers()
 		if membersErr != nil {
@@ -673,7 +674,7 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionDelete, r, options, err)
 	}
 
-	err = conn.DeleteNetwork(ctx, r.incusProject(), r.IncusName())
+	err = conn.DeleteNetwork(ctx, r.IncusProject(), r.IncusName())
 	r.clearState()
 
 	r.client.resources.Remove(r)
@@ -702,7 +703,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		net, etag, readErr := conn.GetNetwork(ctx, r.incusProject(), r.IncusName())
+		net, etag, readErr := conn.GetNetwork(ctx, r.IncusProject(), r.IncusName())
 		if readErr != nil {
 			return readErr
 		}
@@ -712,7 +713,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 			Config:      config,
 		}
 
-		updateErr := conn.PatchNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
+		updateErr := conn.PatchNetwork(ctx, r.IncusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -874,7 +875,7 @@ func (r *Network) updateDNSAliases(ctx context.Context, ownedServices []string, 
 			put.Config["raw.dnsmasq"] = raw
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
+		updateErr := conn.UpdateNetwork(ctx, r.IncusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}

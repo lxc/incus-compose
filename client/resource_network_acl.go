@@ -148,7 +148,7 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 
 	for _, acl := range acls {
 		err = retry.New(
@@ -302,7 +302,7 @@ func (r *Network) deleteACLs(ctx context.Context) error {
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 	var errs error
 
 	for _, name := range names {
@@ -364,7 +364,7 @@ func (r *Network) detachACLs(ctx context.Context, names []string) error {
 			put.Config["security.acls"] = strings.Join(rest, ", ")
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, r.State().ETag)
+		updateErr := conn.UpdateNetwork(ctx, r.IncusProject(), r.IncusName(), put, r.State().ETag)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -421,7 +421,7 @@ func (r *Network) RemoveACL(ctx context.Context, name string) error {
 			return strings.Contains(err.Error(), "in use") || isConcurrencyConflict(err)
 		}),
 	).Do(func() error {
-		delErr := conn.DeleteNetworkACL(ctx, r.incusProject(), name)
+		delErr := conn.DeleteNetworkACL(ctx, r.IncusProject(), name)
 		if delErr != nil && !incusApi.StatusErrorCheck(delErr, http.StatusNotFound) {
 			if strings.Contains(delErr.Error(), "in use") {
 				_ = r.detachACLs(ctx, []string{name})
@@ -452,7 +452,7 @@ func (r *Network) RemovePeer(ctx context.Context, name string) error {
 		return err
 	}
 
-	err = conn.DeleteNetworkPeer(ctx, r.incusProject(), r.IncusName(), name)
+	err = conn.DeleteNetworkPeer(ctx, r.IncusProject(), r.IncusName(), name)
 	if err != nil && (incusApi.StatusErrorCheck(err, http.StatusNotFound) || strings.Contains(err.Error(), "does not support")) {
 		return nil
 	}
@@ -461,6 +461,20 @@ func (r *Network) RemovePeer(ctx context.Context, name string) error {
 	}
 
 	return nil
+}
+
+// EnsurePeer creates or reconciles one peer relationship on the network.
+func (r *Network) EnsurePeer(ctx context.Context, peer incusApi.NetworkPeersPost) error {
+	if r.Type(ctx) != "ovn" {
+		return nil
+	}
+
+	net := r.State().IncusNetwork
+	if net != nil && !net.Managed {
+		return nil
+	}
+
+	return r.ensurePeerOn(ctx, r.IncusProject(), r.IncusName(), peer, r.Config.External)
 }
 
 // ensurePeers creates each configured peer relationship on the network. A peer
@@ -476,11 +490,11 @@ func (r *Network) ensurePeers(ctx context.Context, extra ...incusApi.NetworkPeer
 		return nil
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 	var errs error
 
 	for _, peer := range peers {
-		err := r.ensurePeerOn(ctx, project, r.IncusName(), peer)
+		err := r.ensurePeerOn(ctx, project, r.IncusName(), peer, false)
 		if err != nil {
 			errs = errors.Join(errs, err)
 		}
@@ -489,7 +503,7 @@ func (r *Network) ensurePeers(ctx context.Context, extra ...incusApi.NetworkPeer
 	return errs
 }
 
-func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork string, peer incusApi.NetworkPeersPost) error {
+func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork string, peer incusApi.NetworkPeersPost, preserveExisting bool) error {
 	conn, err := r.client.GlobalConnection()
 	if err != nil {
 		return err
@@ -527,6 +541,10 @@ func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork str
 		}
 
 		if haveName != nil && haveTarget != nil && haveName.Name == haveTarget.Name && haveName.Status != incusApi.NetworkStatusErrored {
+			return nil
+		}
+
+		if preserveExisting && haveTarget != nil && haveTarget.Status != incusApi.NetworkStatusErrored {
 			return nil
 		}
 
@@ -574,7 +592,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 
 	existing, err := conn.GetNetworkPeers(ctx, project, r.IncusName())
 	if err != nil {
@@ -631,7 +649,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 				}
 			}
 
-			targetProject := target.incusProject()
+			targetProject := target.IncusProject()
 			targetNetwork := target.IncusName()
 			if targetProject == "" || targetNetwork == "" || cleaned[[2]string{targetProject, targetNetwork}] {
 				continue

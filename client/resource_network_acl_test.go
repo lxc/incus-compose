@@ -79,18 +79,18 @@ func TestNetworkACL(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	got, _, err := conn.GetNetworkACL(ctx, net.incusProject(), "web-acl")
+	got, _, err := conn.GetNetworkACL(ctx, net.IncusProject(), "web-acl")
 	require.NoError(t, err)
 	require.Len(t, got.Ingress, 1)
 	assert.Equal(t, "5432", got.Ingress[0].DestinationPort)
 
-	nw, _, err := conn.GetNetwork(ctx, net.incusProject(), net.IncusName())
+	nw, _, err := conn.GetNetwork(ctx, net.IncusProject(), net.IncusName())
 	require.NoError(t, err)
 	assert.Contains(t, aclNames(nw.Config["security.acls"]), "web-acl", "the ACL must be attached")
 
 	require.NoError(t, RunAction(ctx, net, ActionDelete))
 
-	_, _, err = conn.GetNetworkACL(ctx, net.incusProject(), "web-acl")
+	_, _, err = conn.GetNetworkACL(ctx, net.IncusProject(), "web-acl")
 	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the ACL must go with the network, got %v", err)
 }
 
@@ -130,12 +130,12 @@ func TestNetworkDefaultACL(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	acl, _, err := conn.GetNetworkACL(ctx, net.incusProject(), net.defaultACLName())
+	acl, _, err := conn.GetNetworkACL(ctx, net.IncusProject(), net.defaultACLName())
 	require.NoError(t, err)
 	require.Len(t, acl.Ingress, 1)
 	assert.Equal(t, "@internal", acl.Ingress[0].Source)
 
-	nw, _, err := conn.GetNetwork(ctx, net.incusProject(), net.IncusName())
+	nw, _, err := conn.GetNetwork(ctx, net.IncusProject(), net.IncusName())
 	require.NoError(t, err)
 	assert.Contains(t, aclNames(nw.Config["security.acls"]), net.defaultACLName())
 	assert.Equal(t, "reject", nw.Config["security.acls.default.ingress.action"])
@@ -196,14 +196,14 @@ func TestNetworkPeer(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	peer, _, err := conn.GetNetworkPeer(ctx, netA.incusProject(), netA.IncusName(), "to-b")
+	peer, _, err := conn.GetNetworkPeer(ctx, netA.IncusProject(), netA.IncusName(), "to-b")
 	require.NoError(t, err)
 	assert.Equal(t, incusApi.NetworkStatusCreated, peer.Status, "both sides must exist for the relationship to be created")
 
 	require.NoError(t, RunAction(ctx, netB, ActionDelete))
 	require.NoError(t, RunAction(ctx, netA, ActionDelete))
 
-	_, _, err = conn.GetNetworkPeer(ctx, netA.incusProject(), netA.IncusName(), "to-b")
+	_, _, err = conn.GetNetworkPeer(ctx, netA.IncusProject(), netA.IncusName(), "to-b")
 	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the peer must go with the network, got %v", err)
 }
 
@@ -304,7 +304,7 @@ func TestNetworkACL_ConcurrentAttachAndDetach(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	nw, _, err := conn.GetNetwork(ctx, nets[0].incusProject(), nets[0].IncusName())
+	nw, _, err := conn.GetNetwork(ctx, nets[0].IncusProject(), nets[0].IncusName())
 	require.NoError(t, err)
 
 	currentACLs := aclNames(nw.Config["security.acls"])
@@ -329,7 +329,7 @@ func TestNetworkACL_ConcurrentAttachAndDetach(t *testing.T) {
 		require.NoError(t, err, "worker %d detach failed", i)
 	}
 
-	nw, _, err = conn.GetNetwork(ctx, nets[0].incusProject(), nets[0].IncusName())
+	nw, _, err = conn.GetNetwork(ctx, nets[0].IncusProject(), nets[0].IncusName())
 	require.NoError(t, err)
 
 	remainingACLs := aclNames(nw.Config["security.acls"])
@@ -384,7 +384,7 @@ func TestNetworkACLNetworks_Bridge(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	got, _, err := conn.GetNetworkACL(ctx, backNet.incusProject(), "backend-acl")
+	got, _, err := conn.GetNetworkACL(ctx, backNet.IncusProject(), "backend-acl")
 	require.NoError(t, err)
 	require.Len(t, got.Ingress, 1)
 	assert.Equal(t, strings.Join(subnets, ","), got.Ingress[0].Source)
@@ -448,22 +448,22 @@ func TestNetworkACLNetworks_OVN(t *testing.T) {
 	require.NoError(t, RunAction(ctx, frontNet, ActionStart))
 	require.NoError(t, RunAction(ctx, backNet, ActionStart))
 
-	wantPeer := SanitizePeerName(frontNet.incusProject(), frontNet.IncusName())
-	wantRecip := SanitizePeerName(backNet.incusProject(), backNet.IncusName())
+	wantPeer := SanitizePeerName(frontNet.IncusProject(), frontNet.IncusName())
+	wantRecip := SanitizePeerName(backNet.IncusProject(), backNet.IncusName())
 
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	got, _, err := conn.GetNetworkACL(ctx, backNet.incusProject(), "backend-acl")
+	got, _, err := conn.GetNetworkACL(ctx, backNet.IncusProject(), "backend-acl")
 	require.NoError(t, err)
 	require.Len(t, got.Ingress, 1)
 	assert.Equal(t, "@"+backNet.IncusName()+"/"+wantPeer, got.Ingress[0].Source)
 
-	peer, _, err := conn.GetNetworkPeer(ctx, backNet.incusProject(), backNet.IncusName(), wantPeer)
+	peer, _, err := conn.GetNetworkPeer(ctx, backNet.IncusProject(), backNet.IncusName(), wantPeer)
 	require.NoError(t, err)
 	assert.Equal(t, incusApi.NetworkStatusCreated, peer.Status)
 
-	recip, _, err := conn.GetNetworkPeer(ctx, frontNet.incusProject(), frontNet.IncusName(), wantRecip)
+	recip, _, err := conn.GetNetworkPeer(ctx, frontNet.IncusProject(), frontNet.IncusName(), wantRecip)
 	require.NoError(t, err)
 	assert.Equal(t, incusApi.NetworkStatusCreated, recip.Status)
 
@@ -593,7 +593,7 @@ func TestNetworkStart_ReusesExistingPeerName(t *testing.T) {
 		ACLNetworks: map[string]*Network{"neta": netA},
 		Peers: []incusApi.NetworkPeersPost{{
 			Name:          "custom_peer_name",
-			TargetProject: netA.incusProject(),
+			TargetProject: netA.IncusProject(),
 			TargetNetwork: netA.IncusName(),
 		}},
 	})
@@ -607,12 +607,12 @@ func TestNetworkStart_ReusesExistingPeerName(t *testing.T) {
 	conn, err := c.Connection()
 	require.NoError(t, err)
 
-	got, _, err := conn.GetNetworkACL(ctx, netB.incusProject(), "netb-acl")
+	got, _, err := conn.GetNetworkACL(ctx, netB.IncusProject(), "netb-acl")
 	require.NoError(t, err)
 	require.Len(t, got.Egress, 1)
 	assert.Equal(t, "@"+netB.IncusName()+"/custom-peer-name", got.Egress[0].Destination)
 
-	peer, _, err := conn.GetNetworkPeer(ctx, netB.incusProject(), netB.IncusName(), "custom-peer-name")
+	peer, _, err := conn.GetNetworkPeer(ctx, netB.IncusProject(), netB.IncusName(), "custom-peer-name")
 	require.NoError(t, err)
 	assert.Equal(t, incusApi.NetworkStatusCreated, peer.Status)
 
@@ -681,11 +681,11 @@ func TestNetworkDeletePeers_ErroredReciprocal(t *testing.T) {
 	// Detach ACL and delete netB's local peer so netA's mate becomes ERRORED with
 	// empty TargetProject/TargetNetwork.
 	require.NoError(t, netB.deleteACLs(ctx))
-	localPeer := SanitizePeerName(netA.incusProject(), netA.IncusName())
-	require.NoError(t, conn.DeleteNetworkPeer(ctx, netB.incusProject(), netB.IncusName(), localPeer))
+	localPeer := SanitizePeerName(netA.IncusProject(), netA.IncusName())
+	require.NoError(t, conn.DeleteNetworkPeer(ctx, netB.IncusProject(), netB.IncusName(), localPeer))
 
-	recipName := SanitizePeerName(netB.incusProject(), netB.IncusName())
-	erroredPeer, _, err := conn.GetNetworkPeer(ctx, netA.incusProject(), netA.IncusName(), recipName)
+	recipName := SanitizePeerName(netB.IncusProject(), netB.IncusName())
+	erroredPeer, _, err := conn.GetNetworkPeer(ctx, netA.IncusProject(), netA.IncusName(), recipName)
 	require.NoError(t, err)
 	assert.Equal(t, incusApi.NetworkStatusErrored, erroredPeer.Status)
 	assert.Empty(t, erroredPeer.TargetProject)
@@ -693,9 +693,133 @@ func TestNetworkDeletePeers_ErroredReciprocal(t *testing.T) {
 
 	require.NoError(t, RunAction(ctx, netB, ActionDelete))
 
-	remaining, err := conn.GetNetworkPeers(ctx, netA.incusProject(), netA.IncusName())
+	remaining, err := conn.GetNetworkPeers(ctx, netA.IncusProject(), netA.IncusName())
 	require.NoError(t, err)
 	assert.Empty(t, remaining)
 
 	require.NoError(t, RunAction(ctx, netA, ActionDelete))
+}
+
+func TestNetworkEnsurePeer_ExternalOVN(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+
+	gc, err := NewTestClient(testContext(t))
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+
+	if !ovn {
+		t.Skip("no OVN on this server")
+	}
+
+	name := "net-peer-ext-" + strings.ToLower(shared.RandString(12))
+
+	c, err := gc.EnsureProject(name, EnsureProjectWithCreate(), EnsureProjectWithNetworkDriver("ovn"))
+	require.NoError(t, err)
+	require.NoError(t, c.Open())
+	deleteProjectOnCleanup(t, gc, name)
+	t.Cleanup(func() { _ = c.Done() })
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	defaultNets, err := conn.GetNetworks(ctx, incusApi.ProjectDefaultName)
+	require.NoError(t, err)
+
+	var uplink string
+	for _, n := range defaultNets {
+		if (n.Type == "bridge" || n.Type == "physical") && (n.Config["ipv4.ovn.ranges"] != "" || n.Config["ipv6.ovn.ranges"] != "") {
+			uplink = n.Name
+			break
+		}
+	}
+	require.NotEmpty(t, uplink, "OVN server must have an uplink network in default")
+
+	// Create the external OVN network directly via Incus, outside incus-compose.
+	require.NoError(t, conn.CreateNetwork(ctx, c.IncusProject(), incusApi.NetworksPost{
+		Name: "ext",
+		Type: "ovn",
+		NetworkPut: incusApi.NetworkPut{
+			Config: map[string]string{"network": uplink},
+		},
+	}, nil))
+
+	peerNetRes, err := c.Resource(KindNetwork, "other", &NetworkConfig{Type: "ovn", OverrideName: "other"})
+	require.NoError(t, err)
+	peerNet, ok := peerNetRes.(*Network)
+	require.True(t, ok)
+	require.NoError(t, RunAction(ctx, peerNet, ActionEnsure, OptionCreate()))
+
+	extRes, err := c.Resource(KindNetwork, "ext", &NetworkConfig{External: true})
+	require.NoError(t, err)
+	extNet, ok := extRes.(*Network)
+	require.True(t, ok)
+	require.True(t, extNet.Config.External)
+
+	require.NoError(t, RunAction(ctx, extNet, ActionEnsure))
+	require.NoError(t, RunAction(ctx, extNet, ActionStart))
+
+	incusExt, _, err := conn.GetNetwork(ctx, extNet.IncusProject(), extNet.IncusName())
+	require.NoError(t, err)
+	assert.Empty(t, incusExt.Config["security.acls"], "Start on an external network must not attach ACLs")
+
+	t.Run("creates and removes peer on external network", func(t *testing.T) {
+		peerName := "ext-other-peer"
+
+		require.NoError(t, peerNet.EnsurePeer(ctx, incusApi.NetworkPeersPost{
+			Name:          peerName,
+			TargetProject: extNet.IncusProject(),
+			TargetNetwork: extNet.IncusName(),
+		}))
+		require.NoError(t, extNet.EnsurePeer(ctx, incusApi.NetworkPeersPost{
+			Name:          peerName,
+			TargetProject: peerNet.IncusProject(),
+			TargetNetwork: peerNet.IncusName(),
+		}))
+
+		extPeer, _, err := conn.GetNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), peerName)
+		require.NoError(t, err)
+		assert.Equal(t, incusApi.NetworkStatusCreated, extPeer.Status)
+
+		otherPeer, _, err := conn.GetNetworkPeer(ctx, peerNet.IncusProject(), peerNet.IncusName(), peerName)
+		require.NoError(t, err)
+		assert.Equal(t, incusApi.NetworkStatusCreated, otherPeer.Status)
+
+		require.NoError(t, extNet.RemovePeer(ctx, peerName))
+		require.NoError(t, peerNet.RemovePeer(ctx, peerName))
+
+		_, _, err = conn.GetNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), peerName)
+		require.Error(t, err)
+		assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound))
+	})
+
+	t.Run("preserves existing healthy peer under another name", func(t *testing.T) {
+		customName := "user-custom-peer"
+
+		require.NoError(t, conn.CreateNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), incusApi.NetworkPeersPost{
+			Name:          customName,
+			TargetProject: peerNet.IncusProject(),
+			TargetNetwork: peerNet.IncusName(),
+		}))
+		t.Cleanup(func() {
+			_ = conn.DeleteNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), customName)
+		})
+
+		require.NoError(t, extNet.EnsurePeer(ctx, incusApi.NetworkPeersPost{
+			Name:          "different-dns-name",
+			TargetProject: peerNet.IncusProject(),
+			TargetNetwork: peerNet.IncusName(),
+		}))
+
+		got, _, err := conn.GetNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), customName)
+		require.NoError(t, err)
+		assert.Equal(t, customName, got.Name)
+
+		_, _, err = conn.GetNetworkPeer(ctx, extNet.IncusProject(), extNet.IncusName(), "different-dns-name")
+		require.Error(t, err)
+		assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound))
+	})
 }
