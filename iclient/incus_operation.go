@@ -166,6 +166,18 @@ func (c *Connection) followOperation(ctx context.Context, cancel context.CancelF
 			return
 		}
 
+		// Websocket operations cannot be resumed once the connection drops, as
+		// their data channels are gone too.
+		if started.Class == api.OperationClassWebsocket {
+			current.StatusCode = api.Failure
+			current.Status = api.Failure.String()
+			current.Err = "lost the event socket on a websocket operation"
+
+			emitOperation(ctx, updates, current)
+
+			return
+		}
+
 		final, err := c.waitOutOperation(ctx, project, started.ID)
 		if err != nil {
 			// Say what is known: the operation was lost, not that it failed.

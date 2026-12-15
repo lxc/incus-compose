@@ -194,9 +194,33 @@ func (c *Connection) WithMaxIdleConns(conns int, perHost int) *Connection {
 	return &clone
 }
 
+var defaultSocketDirs = []string{"/run/incus", "/var/lib/incus"}
+
 // incusSocketPath resolves the socket for a unix address: the path it carries,
 // else INCUS_SOCKET, else INCUS_DIR, else the usual places.
 func incusSocketPath(addr string) string {
+	return resolveUnixSocket(addr, defaultSocketDirs)
+}
+
+// socketForDir picks the user socket in dir when unix.socket is not writable
+// and unix.socket.user is.
+func socketForDir(dir string) string {
+	socket := filepath.Join(dir, "unix.socket")
+
+	// incus-user hands unprivileged callers a socket of their own.
+	userSocket := filepath.Join(dir, "unix.socket.user")
+	if !util.PathIsWritable(socket) && util.PathIsWritable(userSocket) {
+		return userSocket
+	}
+
+	return socket
+}
+
+// resolveUnixSocket picks the socket from addr, env, or dirs. When several
+// candidates exist on disk it probes them to prefer an active socket over a
+// stale one; a single candidate is returned without dialing so socket-activated
+// daemons are not woken unnecessarily.
+func resolveUnixSocket(addr string, dirs []string) string {
 	path := strings.TrimPrefix(strings.TrimPrefix(addr, "unix://"), "unix:")
 	if path != "" {
 		return path
@@ -208,24 +232,38 @@ func incusSocketPath(addr string) string {
 	}
 
 	dir := os.Getenv("INCUS_DIR")
-	if dir == "" {
-		_, err := os.Lstat("/run/incus/unix.socket")
+	if dir != "" {
+		return socketForDir(dir)
+	}
+
+	candidates := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		sock := socketForDir(d)
+
+		_, err := os.Lstat(sock)
 		if err == nil {
-			dir = "/run/incus"
-		} else {
-			dir = "/var/lib/incus"
+			candidates = append(candidates, sock)
 		}
 	}
 
-	socket := filepath.Join(dir, "unix.socket")
-
-	// incus-user hands unprivileged callers a socket of their own.
-	userSocket := filepath.Join(dir, "unix.socket.user")
-	if !util.PathIsWritable(socket) && util.PathIsWritable(userSocket) {
-		return userSocket
+	if len(candidates) == 0 {
+		return socketForDir(dirs[len(dirs)-1])
 	}
 
-	return socket
+	if len(candidates) > 1 {
+		dialer := &net.Dialer{Timeout: 200 * time.Millisecond}
+
+		for _, sock := range candidates {
+			conn, err := dialer.DialContext(context.Background(), "unix", sock)
+			if err == nil {
+				_ = conn.Close()
+
+				return sock
+			}
+		}
+	}
+
+	return candidates[0]
 }
 
 // uriFor renders a path under /1.0 in project. An empty project sends none,

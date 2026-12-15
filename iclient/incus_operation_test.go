@@ -437,6 +437,47 @@ func TestIncusAsyncOperationCanceledDoesNotWait(t *testing.T) {
 	require.Equal(t, 0, waits(seen), "a canceled caller has nobody to report an outcome to")
 }
 
+// TestIncusAsyncWebsocketOperationDoesNotWait: a websocket operation cannot be
+// resumed after its event socket drops, so it fails immediately without polling
+// the wait endpoint.
+func TestIncusAsyncWebsocketOperationDoesNotWait(t *testing.T) {
+	t.Parallel()
+
+	seen := &recorder{}
+	upgrader := websocket.Upgrader{}
+	op := api.Operation{ID: "op-ws", Class: api.OperationClassWebsocket, StatusCode: api.Running, Status: "Running"}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.add(r)
+
+		if strings.HasSuffix(r.URL.Path, "/events") {
+			socket, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+
+			_ = socket.Close()
+
+			return
+		}
+
+		metadata, _ := json.Marshal(op)
+		_, _ = io.WriteString(w,
+			`{"type":"async","status_code":100,"operation":"/1.0/operations/`+op.ID+`","metadata":`+string(metadata)+`}`)
+	}))
+	t.Cleanup(server.Close)
+
+	conn, err := NewConnection(&ConfigRemoteInfo{Name: "operations", Addrs: []string{server.URL}})
+	require.NoError(t, err)
+
+	updates, err := conn.asyncOperation(t.Context(), "myproject", http.MethodPost, "/instances/web-1/exec", nil, nil, "")
+	require.NoError(t, err)
+
+	_, err = WaitOperation(t.Context(), updates)
+	require.ErrorContains(t, err, "websocket operation")
+	require.Equal(t, 0, waits(seen), "a websocket operation must not poll /wait")
+}
+
 func TestIncusCancelOperation(t *testing.T) {
 	t.Parallel()
 

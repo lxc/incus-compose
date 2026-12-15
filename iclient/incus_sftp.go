@@ -182,7 +182,10 @@ func (c *Connection) dialRaw(ctx context.Context, transport *http.Transport, uri
 
 	tlsConn := tls.Client(conn, config)
 
-	err = tlsConn.HandshakeContext(ctx)
+	// Bound the handshake as net/http is not involved on raw upgrades.
+	handshakeCtx, cancel := context.WithTimeout(ctx, incusTLSHandshakeTimeout)
+	err = tlsConn.HandshakeContext(handshakeCtx)
+	cancel()
 	if err != nil {
 		_ = conn.Close()
 

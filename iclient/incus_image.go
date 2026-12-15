@@ -126,7 +126,9 @@ func imageUploadHeader(image api.ImagesPost) http.Header {
 	if len(image.Aliases) > 0 {
 		aliases := url.Values{}
 		for _, alias := range image.Aliases {
+			// Always send a description, even empty, so the server pairs it by order.
 			aliases.Add("alias", alias.Name)
+			aliases.Add("description", alias.Description)
 		}
 
 		header.Set("X-Incus-aliases", aliases.Encode())
