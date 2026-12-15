@@ -65,7 +65,7 @@ func down(ctx context.Context, p *project.Project, c *client.Client, args downAr
 		return errLogged.Wrap(err)
 	}
 
-	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale))
+	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesNoPlacement())
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)
 		return errLogged.Wrap(err)

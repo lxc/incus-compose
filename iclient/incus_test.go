@@ -3,6 +3,7 @@ package iclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -459,6 +460,34 @@ func TestIncusRequestURLs(t *testing.T) {
 			"GetStoragePool", `{"name":"default","driver":"zfs"}`,
 			func(c *Connection) error { _, _, err := c.GetStoragePool(ctx, "default"); return err },
 			"/1.0/storage-pools/default",
+		},
+		{
+			"GetStoragePoolVolumes", `[{"name":"vol-1","location":"node2"}]`,
+			func(c *Connection) error {
+				vols, err := c.GetStoragePoolVolumes(ctx, "myproject", "default", "custom", nil)
+				if err != nil {
+					return err
+				}
+				if len(vols) != 1 || vols[0].Location != "node2" {
+					return fmt.Errorf("unexpected volumes: %+v", vols)
+				}
+				return nil
+			},
+			"/1.0/storage-pools/default/volumes/custom?project=myproject&recursion=1",
+		},
+		{
+			"GetStoragePoolVolumes with target", `[{"name":"vol-1","location":"node1"}]`,
+			func(c *Connection) error {
+				vols, err := c.GetStoragePoolVolumes(ctx, "myproject", "default", "custom", &GetStoragePoolVolumesArgs{Target: "node1"})
+				if err != nil {
+					return err
+				}
+				if len(vols) != 1 || vols[0].Location != "node1" {
+					return fmt.Errorf("unexpected volumes: %+v", vols)
+				}
+				return nil
+			},
+			"/1.0/storage-pools/default/volumes/custom?project=myproject&recursion=1&target=node1",
 		},
 		{
 			"GetStoragePoolVolume with target", `{"name":"vol-1"}`,

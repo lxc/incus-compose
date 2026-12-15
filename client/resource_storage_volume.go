@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,8 +93,25 @@ type StorageVolumeState struct {
 	IncusVolume *incusApi.StorageVolume
 	ETag        string
 
+	// Locations lists every cluster member holding a copy of this volume.
+	Locations []string
+
 	// Created reports whether that volume is one this run made.
 	Created bool
+}
+
+// StorageVolumeIncusName returns the Incus volume name for a volume resource.
+func StorageVolumeIncusName(name string, external bool, overrideName string) string {
+	switch {
+	case external && overrideName != "":
+		return overrideName
+	case external:
+		return name
+	case overrideName != "":
+		return "vol-" + SanitizeIncusName(overrideName, MaxIncusNameLen-4)
+	default:
+		return "vol-" + SanitizeIncusName(name, MaxIncusNameLen-4)
+	}
 }
 
 // newStorageVolume returns an existing StorageVolume resource or creates a new one.
@@ -126,16 +144,7 @@ func newStorageVolume(c *Client, name string, configGetter Config) (*StorageVolu
 		Config:       *config,
 	}
 
-	switch {
-	case config.External && config.OverrideName != "":
-		vol.incusName = config.OverrideName
-	case config.External:
-		vol.incusName = name
-	case config.OverrideName != "":
-		vol.incusName = "vol-" + SanitizeIncusName(config.OverrideName, MaxIncusNameLen-4)
-	default:
-		vol.incusName = "vol-" + SanitizeIncusName(name, MaxIncusNameLen-4)
-	}
+	vol.incusName = StorageVolumeIncusName(name, config.External, config.OverrideName)
 
 	// Every accessor dereferences this, so it must never be nil.
 	vol.state.Store(&StorageVolumeState{})
@@ -205,6 +214,14 @@ func (r *StorageVolume) Ensure(ctx context.Context, opts ...Option) error {
 		}
 	}
 
+	if err == nil && options.Create {
+		locs := r.State().Locations
+		if len(locs) > 1 {
+			r.clearState()
+			err = fmt.Errorf("volume %q exists on multiple cluster members (%s); remove unwanted copies or run down --volumes", r.incusName, strings.Join(locs, ", "))
+		}
+	}
+
 	err = r.client.hookAfter(ctx, ActionEnsure, r, options, err)
 
 	return err
@@ -216,6 +233,53 @@ func (r *StorageVolume) get(ctx context.Context, target string) error {
 	conn, err := r.client.Connection()
 	if err != nil {
 		return err
+	}
+
+	if r.client.globalClient.IsClustered() {
+		remote, err := r.client.globalClient.IsStoragePoolRemote(r.Config.Pool)
+		if err != nil {
+			r.clearState()
+			return err
+		}
+
+		if !remote {
+			volumes, err := conn.GetStoragePoolVolumes(ctx, r.client.incusProject, r.Config.Pool, "custom", nil)
+			if err != nil {
+				r.clearState()
+				return err
+			}
+
+			var matches []incusApi.StorageVolume
+			for _, v := range volumes {
+				if v.Name == r.incusName {
+					matches = append(matches, v)
+				}
+			}
+
+			if len(matches) == 0 {
+				r.clearState()
+				return ErrNotFound.WithResource(r)
+			}
+
+			if len(matches) > 1 {
+				slices.SortFunc(matches, func(a, b incusApi.StorageVolume) int {
+					return strings.Compare(a.Location, b.Location)
+				})
+
+				locations := make([]string, 0, len(matches))
+				for _, m := range matches {
+					if m.Location != "" && m.Location != "none" && !slices.Contains(locations, m.Location) {
+						locations = append(locations, m.Location)
+					}
+				}
+
+				first := matches[0]
+				r.state.Store(&StorageVolumeState{IncusVolume: &first, Locations: locations})
+				return nil
+			}
+
+			target = matches[0].Location
+		}
 	}
 
 	// Try to get existing volume
@@ -233,7 +297,12 @@ func (r *StorageVolume) get(ctx context.Context, target string) error {
 		return err
 	}
 
-	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag})
+	var locations []string
+	if volume.Location != "" && volume.Location != "none" {
+		locations = []string{volume.Location}
+	}
+
+	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Locations: locations})
 
 	return nil
 }
@@ -386,7 +455,12 @@ func (r *StorageVolume) create(ctx context.Context) error {
 		return ErrCreate.WithText("fetching created volume").Wrap(err)
 	}
 
-	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Created: true})
+	var locations []string
+	if volume.Location != "" && volume.Location != "none" {
+		locations = []string{volume.Location}
+	}
+
+	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Locations: locations, Created: true})
 
 	if r.Config.Prefetch != "" {
 		err := r.prefetch(ctx)
@@ -513,13 +587,22 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 		return err
 	}
 
-	err = conn.DeleteStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: target})
-	if errors.Is(err, iclient.ErrVolumeInUse) {
-		// Replicas share one volume, so every instance but the last says this.
-		err = ErrVolumeInUse.WithResource(r).Wrap(err)
+	targets := r.State().Locations
+	if len(targets) == 0 {
+		targets = []string{target}
 	}
 
-	err = r.client.hookAfter(ctx, ActionDelete, r, options, err)
+	var errs error
+	for _, t := range targets {
+		dErr := conn.DeleteStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: t})
+		if errors.Is(dErr, iclient.ErrVolumeInUse) {
+			// Replicas share one volume, so every instance but the last says this.
+			dErr = ErrVolumeInUse.WithResource(r).Wrap(dErr)
+		}
+		errs = errors.Join(errs, dErr)
+	}
+
+	err = r.client.hookAfter(ctx, ActionDelete, r, options, errs)
 
 	r.clearState()
 	r.client.resources.Remove(r)

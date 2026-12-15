@@ -55,10 +55,12 @@ form.
 
 ### Fixed
 
-- Instances and sidecars (`ic-dns`, `ic-healthd`) using node-local custom
-  volumes on an Incus cluster now land on the same cluster member as their
-  volumes, and volume creation/deletion and tools copies target the owning
-  member consistently. (by @jochumdev, #308)
+- On an Incus cluster with a node-local storage pool or bridge network, `up`
+  discovers existing custom volumes (including image auto-volumes) across
+  cluster members and places instances, sidecars (`ic-dns`, `ic-healthd`), and
+  tools copies on the member holding their volumes instead of creating duplicate
+  empty volumes, and `down --volumes` removes all copies of a duplicated volume.
+  (by @jochumdev, #308, #310)
 
 - `backup restore --name` selects a backup by its name instead of a timestamp.
   (by @jochumdev)

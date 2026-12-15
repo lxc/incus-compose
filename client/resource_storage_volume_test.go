@@ -794,3 +794,12 @@ func TestStorageVolumeHostPathReseed(t *testing.T) {
 	err = RunAction(ctx, volRes, ActionStart)
 	require.ErrorIs(t, err, ErrCreate)
 }
+
+func TestStorageVolumeIncusName(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "vol-data", StorageVolumeIncusName("data", false, ""))
+	assert.Equal(t, "vol-photos", StorageVolumeIncusName("data", false, "photos"))
+	assert.Equal(t, "existing", StorageVolumeIncusName("existing", true, ""))
+	assert.Equal(t, "shared_raw", StorageVolumeIncusName("data", true, "shared_raw"))
+}
