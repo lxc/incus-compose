@@ -820,9 +820,30 @@ func (r *Instance) create(ctx context.Context, opts ...Option) error {
 		ociHealthConfig(config, imageState.Healthcheck)
 	}
 
-	err = r.prefetchVolumes(ctx, image, owner)
+	conn, err := r.client.Connection()
 	if err != nil {
 		return err
+	}
+
+	target := r.Config.Target
+	if r.client.globalClient.IsClustered() {
+		target, err = r.resolveLocalVolumeTarget(ctx, conn, target, r.Config.Devices)
+		if err != nil {
+			return err
+		}
+	}
+
+	devCount := len(r.Config.Devices)
+	err = r.prefetchVolumes(ctx, image, owner, target)
+	if err != nil {
+		return err
+	}
+
+	if r.client.globalClient.IsClustered() && len(r.Config.Devices) > devCount {
+		target, err = r.resolveLocalVolumeTarget(ctx, conn, target, r.Config.Devices[devCount:])
+		if err != nil {
+			return err
+		}
 	}
 
 	resolved := slices.Clone(r.Config.Devices)
@@ -873,11 +894,6 @@ func (r *Instance) create(ctx context.Context, opts ...Option) error {
 
 	// Build devices map after volumes are resolved.
 	devices, err := r.buildDevices(resolved)
-	if err != nil {
-		return err
-	}
-
-	conn, err := r.client.Connection()
 	if err != nil {
 		return err
 	}
@@ -954,7 +970,7 @@ func (r *Instance) create(ctx context.Context, opts ...Option) error {
 		},
 	}
 
-	op, err := conn.CreateInstance(ctx, r.client.incusProject, req, &iclient.CreateInstanceArgs{Target: r.Config.Target})
+	op, err := conn.CreateInstance(ctx, r.client.incusProject, req, &iclient.CreateInstanceArgs{Target: target})
 	err = r.client.hookOperation(ctx, ActionEnsure, r, options, op, err)
 	if err != nil {
 		return err
@@ -976,6 +992,60 @@ func (r *Instance) create(ctx context.Context, opts ...Option) error {
 	r.created = true
 
 	return nil
+}
+
+func (r *Instance) resolveLocalVolumeTarget(ctx context.Context, conn *iclient.Connection, target string, devices []InstanceDevice) (string, error) {
+	for _, dev := range devices {
+		if dev.Config.DeviceType != InstanceDeviceTypeDisk || dev.Config.Disk.StorageVolumeConfig == nil {
+			continue
+		}
+
+		pool := dev.Config.Disk.StorageVolumeConfig.Pool
+		if pool == "" {
+			pool = r.client.Config().DefaultStoragePool
+		}
+
+		remote, err := r.client.globalClient.IsStoragePoolRemote(pool)
+		if err != nil {
+			return "", err
+		}
+		if remote {
+			continue
+		}
+
+		var loc string
+		res, err := r.client.Resource(KindStorageVolume, dev.Config.Disk.Source, nil)
+		if err == nil {
+			vol, ok := res.(*StorageVolume)
+			if ok && vol.IsEnsured() {
+				loc = vol.State().IncusVolume.Location
+			}
+		}
+
+		if loc == "" {
+			vol, _, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, pool, "custom", dev.Config.Disk.Source, nil)
+			if err != nil {
+				return "", ErrCreate.WithText("reading volume " + dev.Config.Disk.Source).Wrap(err)
+			}
+
+			loc = vol.Location
+		}
+
+		if loc == "" || loc == "none" {
+			continue
+		}
+
+		if target == "" {
+			target = loc
+			continue
+		}
+
+		if target != loc {
+			return "", fmt.Errorf("instance target %q conflicts with local volume %q on cluster member %q", target, dev.Config.Disk.Source, loc)
+		}
+	}
+
+	return target, nil
 }
 
 func (r *Instance) buildDevices(resolved []InstanceDevice) (map[string]map[string]string, error) {

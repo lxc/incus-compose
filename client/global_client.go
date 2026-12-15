@@ -519,17 +519,58 @@ func (c *GlobalClient) Connection() (*iclient.Connection, error) {
 	return c.incus, nil
 }
 
-// detectStoragePool prefers the storage pool used by the default profile's
-// root disk device, falling back to the first storage pool on the server.
+type detectedPool struct {
+	name   string
+	remote bool
+}
+
+func selectDetectedPool(clustered bool, defaultProfilePool string, pools []detectedPool) string {
+	if clustered {
+		if defaultProfilePool != "" {
+			for _, p := range pools {
+				if p.name == defaultProfilePool && p.remote {
+					return p.name
+				}
+			}
+		}
+
+		for _, p := range pools {
+			if p.remote {
+				return p.name
+			}
+		}
+	}
+
+	if defaultProfilePool != "" {
+		return defaultProfilePool
+	}
+
+	if len(pools) > 0 {
+		return pools[0].name
+	}
+
+	return ""
+}
+
+// detectStoragePool picks the default storage pool; on a cluster it prefers a
+// remote (shared) pool when one exists, otherwise the default profile's root
+// disk pool, falling back to the first storage pool on the server.
 func (c *GlobalClient) detectStoragePool() error {
+	var defaultProfilePool string
+
 	profile, _, err := c.incus.GetProfile(c.ctx, incusApi.ProjectDefaultName, "default")
 	if err == nil {
 		for _, device := range profile.Devices {
 			if device["type"] == "disk" && device["path"] == "/" && device["pool"] != "" {
-				c.config.DefaultStoragePool = device["pool"]
-				return nil
+				defaultProfilePool = device["pool"]
+				break
 			}
 		}
+	}
+
+	if !c.clustered && defaultProfilePool != "" {
+		c.config.DefaultStoragePool = defaultProfilePool
+		return nil
 	}
 
 	names, err := c.incus.GetStoragePoolNames(c.ctx)
@@ -541,7 +582,30 @@ func (c *GlobalClient) detectStoragePool() error {
 		return fmt.Errorf("detecting storage pool: no storage pools found on server")
 	}
 
-	c.config.DefaultStoragePool = names[0]
+	if !c.clustered {
+		c.config.DefaultStoragePool = names[0]
+		return nil
+	}
+
+	pools := make([]detectedPool, 0, len(names))
+	for _, name := range names {
+		pool, _, err := c.incus.GetStoragePool(c.ctx, name)
+		if err != nil {
+			return fmt.Errorf("detecting storage pool %q: %w", name, err)
+		}
+
+		remote := c.isStorageDriverRemote(pool.Driver)
+		pools = append(pools, detectedPool{name: name, remote: remote})
+
+		c.mu.Lock()
+		if c.storagePoolRemote == nil {
+			c.storagePoolRemote = map[string]bool{}
+		}
+		c.storagePoolRemote[name] = remote
+		c.mu.Unlock()
+	}
+
+	c.config.DefaultStoragePool = selectDetectedPool(c.clustered, defaultProfilePool, pools)
 	return nil
 }
 

@@ -93,9 +93,21 @@ type GetStoragePoolVolumeArgs struct {
 	Target string
 }
 
+// GetStoragePoolVolumesArgs narrows a volume listing. A nil one is the zero value.
+type GetStoragePoolVolumesArgs struct {
+	// Target lists volumes on that cluster member. Empty queries all members.
+	Target string
+}
+
 // CreateStoragePoolVolumeArgs narrows a volume create. A nil one is the zero value.
 type CreateStoragePoolVolumeArgs struct {
 	// Target creates the volume on that cluster member.
+	Target string
+}
+
+// CopyStoragePoolVolumeArgs narrows a volume copy. A nil one is the zero value.
+type CopyStoragePoolVolumeArgs struct {
+	// Target copies the volume onto that cluster member.
 	Target string
 }
 

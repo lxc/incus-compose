@@ -577,6 +577,9 @@ type ResourcesOptions struct {
 
 	// target sets the cluster member target for the current replica.
 	target string
+
+	// noPlacement skips cluster placement and volume location scanning (e.g. down, pull).
+	noPlacement bool
 }
 
 // OneOff is the instance `run` builds from a service, in place of the ones the
@@ -615,6 +618,13 @@ type ResourcesOption func(o *ResourcesOptions)
 func ResourcesScale(scale map[string]int) ResourcesOption {
 	return func(o *ResourcesOptions) {
 		o.Scale = scale
+	}
+}
+
+// ResourcesNoPlacement skips cluster placement and volume location scanning.
+func ResourcesNoPlacement() ResourcesOption {
+	return func(o *ResourcesOptions) {
+		o.noPlacement = true
 	}
 }
 
@@ -660,6 +670,14 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 
 	var errs error
 
+	var sp *stackPlacement
+	if !options.noPlacement {
+		sp, err = p.resolveStackPlacement(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Configure instances
 	for _, service := range p.Services {
 		// Determine the desired count and per-replica cluster targets:
@@ -677,14 +695,18 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 		var targets []string
 		if options.oneOff != nil && options.oneOff.Service == service.Name {
 			desired = 1
-			if c != nil && c.Global().IsClustered() {
-				targets = []string{c.Global().ServerName()}
+			if sp != nil && sp.clustered {
+				if sp.existingVolumeTarget != "" {
+					targets = []string{sp.existingVolumeTarget}
+				} else {
+					targets = []string{sp.serverName}
+				}
 			} else {
 				targets = []string{""}
 			}
 		} else {
 			var err error
-			desired, targets, err = p.resolveServicePlacement(c, service, scaleOverride)
+			desired, targets, err = p.resolveServicePlacement(c, sp, service, scaleOverride)
 			if err != nil {
 				errs = errors.Join(errs, err)
 				continue

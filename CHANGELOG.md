@@ -45,11 +45,22 @@ form.
 
 ### Changed
 
+- `--storage-pool detect` prefers a shared (remote) storage pool when one exists
+  on a cluster instead of picking a node-local pool from the `default` profile.
+  (by @jochumdev, #308)
+
 - `self-update` verifies the archive it downloads against the release's
   `checksums.txt` before replacing the binary, and refuses a release that
   carries none. (by @jochumdev)
 
 ### Fixed
+
+- On an Incus cluster with a node-local storage pool or bridge network, `up`
+  discovers existing custom volumes (including image auto-volumes) across
+  cluster members and places instances, sidecars (`ic-dns`, `ic-healthd`), and
+  tools copies on the member holding their volumes instead of creating duplicate
+  empty volumes, and `down --volumes` removes all copies of a duplicated volume.
+  (by @jochumdev, #308, #310)
 
 - `backup restore --name` selects a backup by its name instead of a timestamp.
   (by @jochumdev)

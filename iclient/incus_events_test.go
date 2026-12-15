@@ -437,3 +437,14 @@ func TestLifecycleEventRejectsBadMetadata(t *testing.T) {
 	_, err := LifecycleEvent(api.Event{Type: "lifecycle", Metadata: []byte("not json")})
 	require.Error(t, err)
 }
+
+func TestIncusListenEventsReportsServerError(t *testing.T) {
+	t.Parallel()
+
+	conn := rawServer(t, http.StatusForbidden, `{"type":"error","error_code":403,"error":"not authorized"}`)
+
+	_, err := conn.ListenEvents(t.Context(), "myproject", nil)
+	require.Error(t, err)
+	require.True(t, api.StatusErrorCheck(err, http.StatusForbidden), "want 403 StatusError, got %v", err)
+	require.ErrorContains(t, err, "not authorized")
+}

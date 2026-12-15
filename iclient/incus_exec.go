@@ -10,6 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/ws"
 )
 
 // execFDControl is the exec operation's control websocket, keyed by name where
@@ -99,6 +100,11 @@ func (c *Connection) ExecInstance(ctx context.Context, project string, name stri
 			continue
 		}
 
+		if fd == execFDControl {
+			// The server only sends pings on the control connection.
+			socket.SetReadLimit(ws.ControlMessageMaxSize)
+		}
+
 		streams.Add(1)
 
 		go func() {
@@ -142,12 +148,12 @@ func (c *Connection) dialOperation(ctx context.Context, project string, id strin
 	uri := c.websocketURL("/1.0/operations/"+url.PathEscape(id)+"/websocket", query)
 
 	socket, resp, err := dialer.DialContext(ctx, uri, nil)
-	if resp != nil {
-		_ = resp.Body.Close()
+	if err != nil {
+		return nil, websocketHandshakeError(resp, err)
 	}
 
-	if err != nil {
-		return nil, err
+	if resp != nil {
+		_ = resp.Body.Close()
 	}
 
 	// The dialer's context covers the handshake only, so unblock a reader by closing.

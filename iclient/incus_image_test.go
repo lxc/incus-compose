@@ -225,7 +225,7 @@ func TestIncusImageUploadHeader(t *testing.T) {
 	t.Parallel()
 
 	header := imageUploadHeader(api.ImagesPost{
-		Aliases:  []api.ImageAlias{{Name: "one"}, {Name: "two"}},
+		Aliases:  []api.ImageAlias{{Name: "one", Description: "first"}, {Name: "two"}},
 		Filename: "built.tar",
 		ImagePut: api.ImagePut{
 			Public:     true,
@@ -234,7 +234,7 @@ func TestIncusImageUploadHeader(t *testing.T) {
 		},
 	})
 
-	require.Equal(t, "alias=one&alias=two", header.Get("X-Incus-aliases"))
+	require.Equal(t, "alias=one&alias=two&description=first&description=", header.Get("X-Incus-aliases"))
 	require.Equal(t, "profile=default&profile=extra", header.Get("X-Incus-profiles"))
 	require.Equal(t, "oci.uid=1000", header.Get("X-Incus-properties"))
 	require.Equal(t, "true", header.Get("X-Incus-public"))
@@ -263,7 +263,7 @@ func TestIncusUploadHeaderReachesTheWire(t *testing.T) {
 
 	sent := seen.all()
 	require.Len(t, sent, 1)
-	require.Equal(t, "alias=built", sent[0].header.Get("X-Incus-aliases"))
+	require.Equal(t, "alias=built&description=", sent[0].header.Get("X-Incus-aliases"))
 	require.Equal(t, "application/octet-stream", sent[0].header.Get("Content-Type"))
 	require.Equal(t, "tarball", sent[0].body)
 }

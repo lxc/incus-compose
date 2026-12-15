@@ -425,3 +425,75 @@ func TestLXCRuntimeHooks(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectDetectedPool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		clustered          bool
+		defaultProfilePool string
+		pools              []detectedPool
+		want               string
+	}{
+		{
+			name:               "standalone prefers default profile over remote pool",
+			clustered:          false,
+			defaultProfilePool: "local",
+			pools: []detectedPool{
+				{name: "local", remote: false},
+				{name: "ceph", remote: true},
+			},
+			want: "local",
+		},
+		{
+			name:               "clustered keeps default profile when it is remote",
+			clustered:          true,
+			defaultProfilePool: "truenas",
+			pools: []detectedPool{
+				{name: "ceph", remote: true},
+				{name: "truenas", remote: true},
+			},
+			want: "truenas",
+		},
+		{
+			name:               "clustered prefers remote pool over local default profile",
+			clustered:          true,
+			defaultProfilePool: "local",
+			pools: []detectedPool{
+				{name: "local", remote: false},
+				{name: "truenas", remote: true},
+			},
+			want: "truenas",
+		},
+		{
+			name:               "clustered with only local pools keeps default profile",
+			clustered:          true,
+			defaultProfilePool: "local-b",
+			pools: []detectedPool{
+				{name: "local-a", remote: false},
+				{name: "local-b", remote: false},
+			},
+			want: "local-b",
+		},
+		{
+			name:               "clustered with no default profile and only local pools picks first",
+			clustered:          true,
+			defaultProfilePool: "",
+			pools: []detectedPool{
+				{name: "local-a", remote: false},
+				{name: "local-b", remote: false},
+			},
+			want: "local-a",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := selectDetectedPool(tt.clustered, tt.defaultProfilePool, tt.pools)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

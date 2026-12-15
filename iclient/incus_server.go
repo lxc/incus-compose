@@ -83,6 +83,10 @@ func (c *Connection) GetConnectionInfo(ctx context.Context) (*ConnectionInfo, er
 	info.Target = server.Environment.ServerName
 	info.CertificateFingerprint = server.Environment.CertificateFingerprint
 
+	if info.Certificate == "" {
+		info.Certificate = server.Environment.Certificate
+	}
+
 	if c.socketPath == "" {
 		info.Addresses = append(info.Addresses, c.baseURL)
 	}

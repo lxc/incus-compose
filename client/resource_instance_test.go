@@ -1046,3 +1046,125 @@ func TestClashedProxyDevice(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveLocalVolumeTarget(t *testing.T) {
+	t.Parallel()
+
+	type volSpec struct {
+		name     string
+		pool     string
+		location string
+	}
+
+	tests := []struct {
+		name      string
+		explicit  string
+		volumes   []volSpec
+		want      string
+		wantErr   bool
+		wantTerms []string
+	}{
+		{
+			name: "empty target and no volumes",
+			want: "",
+		},
+		{
+			name:    "empty target with single local volume",
+			volumes: []volSpec{{name: "ic-dns", pool: "local", location: "node2"}},
+			want:    "node2",
+		},
+		{
+			name: "empty target with two local volumes on same member",
+			volumes: []volSpec{
+				{name: "a", pool: "local", location: "node2"},
+				{name: "b", pool: "local", location: "node2"},
+			},
+			want: "node2",
+		},
+		{
+			name: "empty target with local volumes on different members",
+			volumes: []volSpec{
+				{name: "a", pool: "local", location: "node1"},
+				{name: "b", pool: "local", location: "node2"},
+			},
+			wantErr:   true,
+			wantTerms: []string{"node1", "vol-b", "node2"},
+		},
+		{
+			name:     "explicit target matching local volume",
+			explicit: "node1",
+			volumes:  []volSpec{{name: "a", pool: "local", location: "node1"}},
+			want:     "node1",
+		},
+		{
+			name:      "explicit target conflicting with local volume",
+			explicit:  "node1",
+			volumes:   []volSpec{{name: "a", pool: "local", location: "node2"}},
+			wantErr:   true,
+			wantTerms: []string{"node1", "vol-a", "node2"},
+		},
+		{
+			name: "remote pool volume is skipped",
+			volumes: []volSpec{
+				{name: "shared", pool: "ceph", location: "node1"},
+			},
+			want: "",
+		},
+		{
+			name: "none location is ignored",
+			volumes: []volSpec{
+				{name: "remote", pool: "local", location: "none"},
+			},
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := NewOfflineClient(t.Context(), "test")
+			c.globalClient.storagePoolRemote = map[string]bool{
+				"local": false,
+				"ceph":  true,
+			}
+
+			var devices []InstanceDevice
+			for _, spec := range tt.volumes {
+				cfg := &StorageVolumeConfig{Pool: spec.pool}
+				res, err := c.Resource(KindStorageVolume, spec.name, cfg)
+				require.NoError(t, err)
+
+				vol := res.(*StorageVolume)
+				vol.state.Store(&StorageVolumeState{
+					IncusVolume: &incusApi.StorageVolume{Location: spec.location},
+				})
+
+				devices = append(devices, InstanceDevice{
+					Name: spec.name,
+					Config: InstanceDeviceConfig{
+						DeviceType: InstanceDeviceTypeDisk,
+						Disk: InstanceDeviceDiskConfig{
+							StorageVolumeConfig: cfg,
+							Source:              vol.IncusName(),
+							Path:                "/data/" + spec.name,
+						},
+					},
+				})
+			}
+
+			inst := &Instance{client: c}
+			got, err := inst.resolveLocalVolumeTarget(t.Context(), nil, tt.explicit, devices)
+			if tt.wantErr {
+				require.Error(t, err)
+				for _, term := range tt.wantTerms {
+					assert.ErrorContains(t, err, term)
+				}
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

@@ -1224,15 +1224,7 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 			}
 		}
 
-		if cVol.Type == "" {
-			// Infer type from source path (short syntax compatibility)
-			// Absolute or relative paths are bind mounts, named sources are volumes
-			if cVol.Source != "" && (strings.HasPrefix(cVol.Source, "/") || strings.HasPrefix(cVol.Source, ".")) {
-				cVol.Type = "bind"
-			} else if cVol.Source != "" {
-				cVol.Type = "volume"
-			}
-		}
+		cVol.Type = inferVolumeType(cVol)
 
 		extensions := xIncusExtensions(p.Volumes[cVol.Source].Extensions)
 
@@ -1267,14 +1259,7 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 				prefetch = ""
 			}
 
-			// compose-go fills Name in with the key for an external volume, or
-			// with the `name:` the user wrote. For a managed volume it fills in
-			// <project>_<key> when the user wrote none, which is the only trace
-			// left of the volume having no name of its own.
-			overrideName := volDef.Name
-			if !volDef.External && overrideName == p.Name+"_"+cVol.Source {
-				overrideName = ""
-			}
+			overrideName := volumeOverrideName(p.Name, cVol.Source, volDef)
 
 			volConfig := &client.StorageVolumeConfig{
 				External:      bool(volDef.External),

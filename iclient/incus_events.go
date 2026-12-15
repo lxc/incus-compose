@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/ws"
 )
 
 // incusEventBuffer is how far a listener may fall behind. Nothing is dropped:
@@ -112,16 +113,14 @@ func (c *Connection) listenEvents(ctx context.Context, types []string, query url
 
 	socket, resp, err := dialer.DialContext(ctx, uri, nil)
 	if err != nil {
-		if resp != nil {
-			_ = resp.Body.Close()
-		}
-
-		return nil, fmt.Errorf("opening the event socket: %w", err)
+		return nil, fmt.Errorf("opening the event socket: %w", websocketHandshakeError(resp, err))
 	}
 
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
+
+	socket.SetReadLimit(ws.EventMessageMaxSize)
 
 	// A ping is the only thing a quiet server sends, so it is what says the socket
 	// is still there. The default handler still answers it with a pong.
@@ -235,4 +234,23 @@ func (c *Connection) websocketURL(path string, query url.Values) string {
 	}
 
 	return uri
+}
+
+// websocketHandshakeError returns the server's API error when a failed
+// websocket upgrade answered with one, falling back to the dial error.
+func websocketHandshakeError(resp *http.Response, err error) error {
+	if resp == nil {
+		return err
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	decoded := api.Response{}
+
+	decodeErr := json.NewDecoder(resp.Body).Decode(&decoded)
+	if decodeErr == nil && decoded.Type == api.ErrorResponse {
+		return api.StatusErrorf(decoded.Code, "%s", decoded.Error)
+	}
+
+	return err
 }

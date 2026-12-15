@@ -3,7 +3,9 @@ package iclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -461,6 +463,34 @@ func TestIncusRequestURLs(t *testing.T) {
 			"/1.0/storage-pools/default",
 		},
 		{
+			"GetStoragePoolVolumes", `[{"name":"vol-1","location":"node2"}]`,
+			func(c *Connection) error {
+				vols, err := c.GetStoragePoolVolumes(ctx, "myproject", "default", "custom", nil)
+				if err != nil {
+					return err
+				}
+				if len(vols) != 1 || vols[0].Location != "node2" {
+					return fmt.Errorf("unexpected volumes: %+v", vols)
+				}
+				return nil
+			},
+			"/1.0/storage-pools/default/volumes/custom?project=myproject&recursion=1",
+		},
+		{
+			"GetStoragePoolVolumes with target", `[{"name":"vol-1","location":"node1"}]`,
+			func(c *Connection) error {
+				vols, err := c.GetStoragePoolVolumes(ctx, "myproject", "default", "custom", &GetStoragePoolVolumesArgs{Target: "node1"})
+				if err != nil {
+					return err
+				}
+				if len(vols) != 1 || vols[0].Location != "node1" {
+					return fmt.Errorf("unexpected volumes: %+v", vols)
+				}
+				return nil
+			},
+			"/1.0/storage-pools/default/volumes/custom?project=myproject&recursion=1&target=node1",
+		},
+		{
 			"GetStoragePoolVolume with target", `{"name":"vol-1"}`,
 			func(c *Connection) error {
 				_, _, err := c.GetStoragePoolVolume(ctx, "myproject", "default", "custom", "vol-1", &GetStoragePoolVolumeArgs{Full: true, Target: "node1"})
@@ -644,4 +674,45 @@ func TestIncusContextCancelled(t *testing.T) {
 
 	_, err = conn.GetInstanceNames(ctx, "myproject", nil)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestResolveUnixSocket(t *testing.T) {
+	t.Setenv("INCUS_SOCKET", "")
+	t.Setenv("INCUS_DIR", "")
+
+	t.Run("prefers active socket when two exist", func(t *testing.T) {
+		dir1 := t.TempDir()
+		dir2 := t.TempDir()
+
+		// Stale socket file in dir1, active listener in dir2.
+		stale := filepath.Join(dir1, "unix.socket")
+		require.NoError(t, os.WriteFile(stale, nil, 0o600))
+
+		active := filepath.Join(dir2, "unix.socket")
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", active)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ln.Close() })
+
+		got := resolveUnixSocket("unix://", []string{dir1, dir2})
+		require.Equal(t, active, got)
+	})
+
+	t.Run("finds user socket when main socket is absent", func(t *testing.T) {
+		dir1 := t.TempDir()
+		dir2 := t.TempDir()
+
+		userSock := filepath.Join(dir1, "unix.socket.user")
+		require.NoError(t, os.WriteFile(userSock, nil, 0o600))
+
+		got := resolveUnixSocket("unix://", []string{dir1, dir2})
+		require.Equal(t, userSock, got)
+	})
+
+	t.Run("falls back to last dir when none exist", func(t *testing.T) {
+		dir1 := t.TempDir()
+		dir2 := t.TempDir()
+
+		got := resolveUnixSocket("unix://", []string{dir1, dir2})
+		require.Equal(t, filepath.Join(dir2, "unix.socket"), got)
+	})
 }

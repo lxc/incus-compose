@@ -52,6 +52,25 @@ func (c *Connection) GetStoragePoolNames(ctx context.Context) ([]string, error) 
 	return resourceNames(incusStoragePoolsPath, uris)
 }
 
+// GetStoragePoolVolumes returns all volumes of volType in pool across the project.
+func (c *Connection) GetStoragePoolVolumes(ctx context.Context, project string, pool string, volType string, args *GetStoragePoolVolumesArgs) ([]api.StorageVolume, error) {
+	query := url.Values{}
+	query.Set("recursion", "1")
+
+	if args != nil && args.Target != "" {
+		query.Set("target", args.Target)
+	}
+
+	volumes := []api.StorageVolume{}
+
+	_, err := c.getStruct(ctx, project, incusVolumesPath(pool, volType), query, &volumes)
+	if err != nil {
+		return nil, err
+	}
+
+	return volumes, nil
+}
+
 // GetStoragePoolVolume returns one custom volume and its ETag. Without
 // args.Full the snapshots and backups are zero.
 func (c *Connection) GetStoragePoolVolume(ctx context.Context, project string, pool string, volType string, name string, args *GetStoragePoolVolumeArgs) (*api.StorageVolumeFull, string, error) {
@@ -99,8 +118,15 @@ func (c *Connection) CreateStoragePoolVolume(ctx context.Context, project string
 
 // CopyStoragePoolVolume copies a volume into the pool and follows the operation.
 // The volume's Source names the pool, type and project the copy comes from.
-func (c *Connection) CopyStoragePoolVolume(ctx context.Context, project string, pool string, volume api.StorageVolumesPost) (<-chan api.Operation, error) {
-	return c.asyncOperation(ctx, project, http.MethodPost, incusVolumesPath(pool, volume.Type), nil, volume, "")
+func (c *Connection) CopyStoragePoolVolume(ctx context.Context, project string, pool string, volume api.StorageVolumesPost, args *CopyStoragePoolVolumeArgs) (<-chan api.Operation, error) {
+	var query url.Values
+
+	if args != nil && args.Target != "" {
+		query = url.Values{}
+		query.Set("target", args.Target)
+	}
+
+	return c.asyncOperation(ctx, project, http.MethodPost, incusVolumesPath(pool, volume.Type), query, volume, "")
 }
 
 // GetStoragePoolVolumeSnapshotNames returns a volume's snapshot names.

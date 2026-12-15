@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,8 +93,25 @@ type StorageVolumeState struct {
 	IncusVolume *incusApi.StorageVolume
 	ETag        string
 
+	// Locations lists every cluster member holding a copy of this volume.
+	Locations []string
+
 	// Created reports whether that volume is one this run made.
 	Created bool
+}
+
+// StorageVolumeIncusName returns the Incus volume name for a volume resource.
+func StorageVolumeIncusName(name string, external bool, overrideName string) string {
+	switch {
+	case external && overrideName != "":
+		return overrideName
+	case external:
+		return name
+	case overrideName != "":
+		return "vol-" + SanitizeIncusName(overrideName, MaxIncusNameLen-4)
+	default:
+		return "vol-" + SanitizeIncusName(name, MaxIncusNameLen-4)
+	}
 }
 
 // newStorageVolume returns an existing StorageVolume resource or creates a new one.
@@ -126,16 +144,7 @@ func newStorageVolume(c *Client, name string, configGetter Config) (*StorageVolu
 		Config:       *config,
 	}
 
-	switch {
-	case config.External && config.OverrideName != "":
-		vol.incusName = config.OverrideName
-	case config.External:
-		vol.incusName = name
-	case config.OverrideName != "":
-		vol.incusName = "vol-" + SanitizeIncusName(config.OverrideName, MaxIncusNameLen-4)
-	default:
-		vol.incusName = "vol-" + SanitizeIncusName(name, MaxIncusNameLen-4)
-	}
+	vol.incusName = StorageVolumeIncusName(name, config.External, config.OverrideName)
 
 	// Every accessor dereferences this, so it must never be nil.
 	vol.state.Store(&StorageVolumeState{})
@@ -190,7 +199,7 @@ func (r *StorageVolume) Ensure(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionEnsure, r, options, err)
 	}
 
-	err = r.get(ctx)
+	err = r.get(ctx, r.Config.Target)
 	if err != nil {
 		// External volumes must exist - don't create them.
 		if options.Create && !r.Config.External && errors.Is(err, ErrNotFound) {
@@ -199,9 +208,17 @@ func (r *StorageVolume) Ensure(ctx context.Context, opts ...Option) error {
 			// Incus reports a lost create race either as "already exists" or as a
 			// raw unique-constraint failure, so adopt whatever is there instead of
 			// matching messages.
-			if err != nil && r.get(ctx) == nil {
+			if err != nil && r.get(ctx, r.Config.Target) == nil {
 				err = nil
 			}
+		}
+	}
+
+	if err == nil && options.Create {
+		locs := r.State().Locations
+		if len(locs) > 1 {
+			r.clearState()
+			err = fmt.Errorf("volume %q exists on multiple cluster members (%s); remove unwanted copies or run down --volumes", r.incusName, strings.Join(locs, ", "))
 		}
 	}
 
@@ -210,7 +227,7 @@ func (r *StorageVolume) Ensure(ctx context.Context, opts ...Option) error {
 	return err
 }
 
-func (r *StorageVolume) get(ctx context.Context) error {
+func (r *StorageVolume) get(ctx context.Context, target string) error {
 	// r.client.LogDebug("getting volume", "pool", r.Config.Pool, "volume", r.incusName)
 
 	conn, err := r.client.Connection()
@@ -218,8 +235,55 @@ func (r *StorageVolume) get(ctx context.Context) error {
 		return err
 	}
 
+	if r.client.globalClient.IsClustered() {
+		remote, err := r.client.globalClient.IsStoragePoolRemote(r.Config.Pool)
+		if err != nil {
+			r.clearState()
+			return err
+		}
+
+		if !remote {
+			volumes, err := conn.GetStoragePoolVolumes(ctx, r.client.incusProject, r.Config.Pool, "custom", nil)
+			if err != nil {
+				r.clearState()
+				return err
+			}
+
+			var matches []incusApi.StorageVolume
+			for _, v := range volumes {
+				if v.Name == r.incusName {
+					matches = append(matches, v)
+				}
+			}
+
+			if len(matches) == 0 {
+				r.clearState()
+				return ErrNotFound.WithResource(r)
+			}
+
+			if len(matches) > 1 {
+				slices.SortFunc(matches, func(a, b incusApi.StorageVolume) int {
+					return strings.Compare(a.Location, b.Location)
+				})
+
+				locations := make([]string, 0, len(matches))
+				for _, m := range matches {
+					if m.Location != "" && m.Location != "none" && !slices.Contains(locations, m.Location) {
+						locations = append(locations, m.Location)
+					}
+				}
+
+				first := matches[0]
+				r.state.Store(&StorageVolumeState{IncusVolume: &first, Locations: locations})
+				return nil
+			}
+
+			target = matches[0].Location
+		}
+	}
+
 	// Try to get existing volume
-	volume, eTag, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.GetStoragePoolVolumeArgs{Target: r.Config.Target})
+	volume, eTag, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.GetStoragePoolVolumeArgs{Target: target})
 	if err != nil {
 		r.clearState()
 
@@ -233,7 +297,12 @@ func (r *StorageVolume) get(ctx context.Context) error {
 		return err
 	}
 
-	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag})
+	var locations []string
+	if volume.Location != "" && volume.Location != "none" {
+		locations = []string{volume.Location}
+	}
+
+	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Locations: locations})
 
 	return nil
 }
@@ -359,29 +428,46 @@ func (r *StorageVolume) create(ctx context.Context) error {
 
 	// r.client.LogDebug("creating volume", "pool", r.Config.Pool, "volume", r.incusName)
 
+	target := r.Config.Target
+	if target == "" && r.client.globalClient.IsClustered() {
+		remote, err := r.client.globalClient.IsStoragePoolRemote(r.Config.Pool)
+		if err != nil {
+			return ErrCreate.Wrap(err)
+		}
+
+		if !remote {
+			target = r.client.globalClient.ServerName()
+		}
+	}
+
 	conn, err := r.client.Connection()
 	if err != nil {
 		return err
 	}
 
-	err = conn.CreateStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, volReq, &iclient.CreateStoragePoolVolumeArgs{Target: r.Config.Target})
+	err = conn.CreateStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, volReq, &iclient.CreateStoragePoolVolumeArgs{Target: target})
 	if err != nil {
 		return ErrCreate.Wrap(err)
 	}
 
-	volume, eTag, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.GetStoragePoolVolumeArgs{Target: r.Config.Target})
+	volume, eTag, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.GetStoragePoolVolumeArgs{Target: target})
 	if err != nil {
 		return ErrCreate.WithText("fetching created volume").Wrap(err)
 	}
 
-	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Created: true})
+	var locations []string
+	if volume.Location != "" && volume.Location != "none" {
+		locations = []string{volume.Location}
+	}
+
+	r.state.Store(&StorageVolumeState{IncusVolume: &volume.StorageVolume, ETag: eTag, Locations: locations, Created: true})
 
 	if r.Config.Prefetch != "" {
 		err := r.prefetch(ctx)
 		if err != nil {
 			// A half filled volume is worse than none, and it is ours to drop.
 			r.client.WarnError(func() error {
-				return conn.DeleteStoragePoolVolume(context.WithoutCancel(ctx), r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: r.Config.Target})
+				return conn.DeleteStoragePoolVolume(context.WithoutCancel(ctx), r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: target})
 			}, "Failed to remove a volume its prefetch left behind")
 
 			r.clearState()
@@ -466,7 +552,14 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 		return nil
 	}
 
-	if err := r.get(ctx); err != nil {
+	target := r.Config.Target
+	vol := r.State().IncusVolume
+	if vol != nil && vol.Location != "" && vol.Location != "none" {
+		target = vol.Location
+	}
+
+	err := r.get(ctx, target)
+	if err != nil {
 		// Already gone server side
 		r.client.resources.Remove(r)
 		return err
@@ -474,7 +567,8 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 
 	options := NewOptions(opts...)
 
-	if err := r.client.hookBefore(ctx, ActionDelete, r, options, nil); err != nil {
+	err = r.client.hookBefore(ctx, ActionDelete, r, options, nil)
+	if err != nil {
 		r.clearState()
 
 		r.client.resources.Remove(r)
@@ -493,13 +587,22 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 		return err
 	}
 
-	err = conn.DeleteStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: r.Config.Target})
-	if errors.Is(err, iclient.ErrVolumeInUse) {
-		// Replicas share one volume, so every instance but the last says this.
-		err = ErrVolumeInUse.WithResource(r).Wrap(err)
+	targets := r.State().Locations
+	if len(targets) == 0 {
+		targets = []string{target}
 	}
 
-	err = r.client.hookAfter(ctx, ActionDelete, r, options, err)
+	var errs error
+	for _, t := range targets {
+		dErr := conn.DeleteStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, "custom", r.incusName, &iclient.DeleteStoragePoolVolumeArgs{Target: t})
+		if errors.Is(dErr, iclient.ErrVolumeInUse) {
+			// Replicas share one volume, so every instance but the last says this.
+			dErr = ErrVolumeInUse.WithResource(r).Wrap(dErr)
+		}
+		errs = errors.Join(errs, dErr)
+	}
+
+	err = r.client.hookAfter(ctx, ActionDelete, r, options, errs)
 
 	r.clearState()
 	r.client.resources.Remove(r)
@@ -604,7 +707,7 @@ func (r *StorageVolume) Backup(ctx context.Context, opts ...Option) error {
 		req.Source.Location = source.Location
 	}
 
-	copyOp, err := conn.CopyStoragePoolVolume(ctx, bc.incusProject, options.BackupConfig.Pool, req)
+	copyOp, err := conn.CopyStoragePoolVolume(ctx, bc.incusProject, options.BackupConfig.Pool, req, nil)
 	err = r.client.hookOperation(ctx, ActionBackup, r, options, copyOp, err)
 	if err != nil {
 		return r.client.hookAfter(ctx, ActionBackup, r, options, ErrBackupFailed.WithText("copy").Wrap(err))
@@ -721,7 +824,12 @@ func (r *StorageVolume) Restore(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrUnknown.Wrap(err))
 	}
 
-	copyOp, err := conn.CopyStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, req)
+	var copyArgs *iclient.CopyStoragePoolVolumeArgs
+	if target.Location != "" && target.Location != "none" {
+		copyArgs = &iclient.CopyStoragePoolVolumeArgs{Target: target.Location}
+	}
+
+	copyOp, err := conn.CopyStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, req, copyArgs)
 	err = r.client.hookOperation(ctx, ActionRestore, r, options, copyOp, err)
 	if err != nil {
 		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrRestoreFailed.WithText("copy").Wrap(err))
