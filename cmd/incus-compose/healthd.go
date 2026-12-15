@@ -280,7 +280,7 @@ func healthdGetResources(c *client.Client, params healthdParams) (*client.Instan
 			client.HealthKeyPrefix + "daemon":  "true",
 			managedKey:                         "true",
 		},
-		Resources: []client.Resource{img},
+		Resources: []client.Resource{img, volume},
 		Priority:  client.PriorityInstance - 1,
 	}
 

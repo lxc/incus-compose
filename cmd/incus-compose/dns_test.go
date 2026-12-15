@@ -115,6 +115,8 @@ func TestDNSGetResources(t *testing.T) {
 		assert.Equal(t, client.KindImage, resources[0].Kind())
 		assert.Equal(t, client.KindStorageVolume, resources[1].Kind())
 		assert.Equal(t, "vol-ic-dns", resources[1].IncusName())
+		assert.Contains(t, inst.Config.Resources, resources[0])
+		assert.Contains(t, inst.Config.Resources, resources[1])
 
 		assert.Equal(t, "shop-ic-dns", inst.Name())
 		assert.Equal(t, defaultDNSMemoryLimit, inst.Config.Extensions["limits.memory"])

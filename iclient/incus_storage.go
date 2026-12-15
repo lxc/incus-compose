@@ -99,8 +99,15 @@ func (c *Connection) CreateStoragePoolVolume(ctx context.Context, project string
 
 // CopyStoragePoolVolume copies a volume into the pool and follows the operation.
 // The volume's Source names the pool, type and project the copy comes from.
-func (c *Connection) CopyStoragePoolVolume(ctx context.Context, project string, pool string, volume api.StorageVolumesPost) (<-chan api.Operation, error) {
-	return c.asyncOperation(ctx, project, http.MethodPost, incusVolumesPath(pool, volume.Type), nil, volume, "")
+func (c *Connection) CopyStoragePoolVolume(ctx context.Context, project string, pool string, volume api.StorageVolumesPost, args *CopyStoragePoolVolumeArgs) (<-chan api.Operation, error) {
+	var query url.Values
+
+	if args != nil && args.Target != "" {
+		query = url.Values{}
+		query.Set("target", args.Target)
+	}
+
+	return c.asyncOperation(ctx, project, http.MethodPost, incusVolumesPath(pool, volume.Type), query, volume, "")
 }
 
 // GetStoragePoolVolumeSnapshotNames returns a volume's snapshot names.

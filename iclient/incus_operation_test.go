@@ -175,6 +175,42 @@ func TestIncusCreateInstanceTarget(t *testing.T) {
 	require.Equal(t, "/1.0/instances?project=myproject&target=node2", seen[1].uri())
 }
 
+func TestIncusCopyStoragePoolVolumeTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		args *CopyStoragePoolVolumeArgs
+		want string
+	}{
+		{
+			name: "with target",
+			args: &CopyStoragePoolVolumeArgs{Target: "node2"},
+			want: "/1.0/storage-pools/default/volumes/custom?project=myproject&target=node2",
+		},
+		{
+			name: "without target",
+			args: nil,
+			want: "/1.0/storage-pools/default/volumes/custom?project=myproject",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn, server := newOperationServer(t, running("op-1"))
+
+			updates, err := conn.CopyStoragePoolVolume(t.Context(), "myproject", "default", api.StorageVolumesPost{Name: "vol-1", Type: "custom"}, tt.args)
+			require.NoError(t, err)
+
+			<-updates
+
+			seen := server.all()
+			require.GreaterOrEqual(t, len(seen), 2)
+			require.Equal(t, tt.want, seen[1].uri())
+		})
+	}
+}
+
 // TestIncusAsyncOperationClosesOnTerminal: waiting is ranging until the close,
 // and the last value is the outcome.
 func TestIncusAsyncOperationClosesOnTerminal(t *testing.T) {

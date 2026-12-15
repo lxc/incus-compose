@@ -99,6 +99,12 @@ type CreateStoragePoolVolumeArgs struct {
 	Target string
 }
 
+// CopyStoragePoolVolumeArgs narrows a volume copy. A nil one is the zero value.
+type CopyStoragePoolVolumeArgs struct {
+	// Target copies the volume onto that cluster member.
+	Target string
+}
+
 // DeleteStoragePoolVolumeArgs narrows a volume delete. A nil one is the zero value.
 type DeleteStoragePoolVolumeArgs struct {
 	// Target deletes the volume on that cluster member.

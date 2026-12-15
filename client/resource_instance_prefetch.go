@@ -24,7 +24,7 @@ func prefetchVolumeName(service string, at string) string {
 
 // prefetchVolumes attaches a volume to every path the image declares that no
 // device already covers, so what an application writes there survives a stop.
-func (r *Instance) prefetchVolumes(ctx context.Context, image *Image, owner *Owner) error {
+func (r *Instance) prefetchVolumes(ctx context.Context, image *Image, owner *Owner, target string) error {
 	if r.Config.NoAutoVolumes {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (r *Instance) prefetchVolumes(ctx context.Context, image *Image, owner *Own
 			Owner:         owner,
 			Pool:          r.client.Config().DefaultStoragePool,
 			Prefetch:      at,
-			Target:        r.Config.Target,
+			Target:        target,
 			Extensions:    map[string]string{PrefetchVolumeServiceKey: r.Config.ServiceName},
 		}
 

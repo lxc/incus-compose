@@ -321,7 +321,7 @@ func dnsGetResources(c *client.Client, params dnsParams) (*client.Instance, []cl
 			shared.DNSDaemonScopeKey:           params.scope,
 			managedKey:                         "true",
 		},
-		Resources: []client.Resource{img},
+		Resources: []client.Resource{img, volume},
 		Priority:  client.PriorityInstance - 1,
 	}
 

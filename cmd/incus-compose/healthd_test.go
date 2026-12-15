@@ -271,3 +271,23 @@ func TestHealthdSettings(t *testing.T) {
 		assert.Empty(t, settings[envDebug])
 	})
 }
+
+func TestHealthdGetResources(t *testing.T) {
+	t.Parallel()
+
+	c := client.NewOfflineClient(t.Context(), "shop")
+	params := healthdParams{
+		image: "ghcr.io/lxc/incus-compose/ic-healthd:latest",
+	}
+
+	inst, resources, err := healthdGetResources(c, params)
+	require.NoError(t, err)
+	require.NotNil(t, inst)
+
+	require.Len(t, resources, 2)
+	assert.Equal(t, client.KindImage, resources[0].Kind())
+	assert.Equal(t, client.KindStorageVolume, resources[1].Kind())
+	assert.Equal(t, "vol-ic-healthd", resources[1].IncusName())
+	assert.Contains(t, inst.Config.Resources, resources[0])
+	assert.Contains(t, inst.Config.Resources, resources[1])
+}

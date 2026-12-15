@@ -276,7 +276,13 @@ func copyTools(ctx context.Context, c *Client, sys *Client, master *StorageVolum
 		req.Source.Location = source.Location
 	}
 
-	copyOp, err := conn.CopyStoragePoolVolume(ctx, c.IncusProject(), vol.Config.Pool, req)
+	var copyArgs *iclient.CopyStoragePoolVolumeArgs
+	dst := vol.State().IncusVolume
+	if dst != nil && dst.Location != "" && dst.Location != "none" {
+		copyArgs = &iclient.CopyStoragePoolVolumeArgs{Target: dst.Location}
+	}
+
+	copyOp, err := conn.CopyStoragePoolVolume(ctx, c.IncusProject(), vol.Config.Pool, req, copyArgs)
 	if err == nil {
 		_, err = iclient.WaitOperation(ctx, copyOp)
 	}
