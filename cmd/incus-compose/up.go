@@ -13,7 +13,6 @@ import (
 	"time"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -273,6 +272,13 @@ func newUpCommand() *cli.Command {
 				pullMode = client.PullNever
 			}
 
+			var progress *progressRenderer
+			if !cmd.Root().Bool("debug") {
+				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor, "up")
+				progress.Start(ctx, c)
+				defer progress.Stop(c)
+			}
+
 			// The ensure below carries no pull mode, so this is where --pull
 			// lands. Built images stay with builtServices, healthd with healthdUp.
 			err = pull(ctx, p, c, pullArgs{
@@ -283,7 +289,8 @@ func newUpCommand() *cli.Command {
 				Scale:           scale,
 				Workers:         cmd.Root().Int("workers"),
 				Debug:           cmd.Root().Bool("debug"),
-				Writer:          cmd.Root().Writer,
+				Writer:          cmd.Root().ErrWriter,
+				Progress:        progress,
 			})
 			if err != nil {
 				return err
@@ -310,7 +317,7 @@ func newUpCommand() *cli.Command {
 					Workers:       cmd.Root().Int("workers"),
 					Debug:         cmd.Root().Bool("debug"),
 					Scale:         scale,
-					Writer:        cmd.Root().Writer,
+					Writer:        cmd.Root().ErrWriter,
 					Reverse:       true,
 					NoHealthd:     !usesHealthd,
 					RemoveOrphans: cmd.Bool("remove-orphans"),
@@ -318,6 +325,7 @@ func newUpCommand() *cli.Command {
 					// A delete that failed here must not look like success: the
 					// ensure below would accept the surviving instance and exit 0.
 					ReportErrors: true,
+					Progress:     progress,
 				})
 				if err != nil {
 					return err
@@ -326,17 +334,18 @@ func newUpCommand() *cli.Command {
 
 			if usesHealthd && !p.ClientConfig.Healthd.External {
 				err = healthdUp(ctx, p, c, healthdUpArgs{
-					Binary:  cmd.String("healthd-binary"),
-					Image:   healthdImage(),
-					Incus:   cmd.String("healthd-incus"),
-					Network: cmd.String("healthd-network"),
-					Scope:   cmd.String("healthd-scope"),
-					Pull:    cmd.String("pull"),
-					Timeout: cmd.Duration("timeout"),
-					Workers: cmd.Root().Int("workers"),
-					Debug:   cmd.Root().Bool("debug"),
-					Trace:   cmd.Root().Bool("trace"),
-					Writer:  cmd.Root().Writer,
+					Binary:   cmd.String("healthd-binary"),
+					Image:    healthdImage(),
+					Incus:    cmd.String("healthd-incus"),
+					Network:  cmd.String("healthd-network"),
+					Scope:    cmd.String("healthd-scope"),
+					Pull:     cmd.String("pull"),
+					Timeout:  cmd.Duration("timeout"),
+					Workers:  cmd.Root().Int("workers"),
+					Debug:    cmd.Root().Bool("debug"),
+					Trace:    cmd.Root().Bool("trace"),
+					Writer:   cmd.Root().ErrWriter,
+					Progress: progress,
 				})
 				if err != nil {
 					return err
@@ -355,13 +364,14 @@ func newUpCommand() *cli.Command {
 			usesDNS := !p.ClientConfig.DNS.Disabled
 			if usesDNS {
 				err = dnsUp(ctx, p, c, dnsUpArgs{
-					Image:   dnsImage(),
-					Pull:    cmd.String("pull"),
-					Timeout: cmd.Duration("timeout"),
-					Workers: cmd.Root().Int("workers"),
-					Debug:   cmd.Root().Bool("debug"),
-					Trace:   cmd.Root().Bool("trace"),
-					Writer:  cmd.Root().Writer,
+					Image:    dnsImage(),
+					Pull:     cmd.String("pull"),
+					Timeout:  cmd.Duration("timeout"),
+					Workers:  cmd.Root().Int("workers"),
+					Debug:    cmd.Root().Bool("debug"),
+					Trace:    cmd.Root().Bool("trace"),
+					Writer:   cmd.Root().ErrWriter,
+					Progress: progress,
 				})
 				if err != nil {
 					return err
@@ -403,13 +413,6 @@ func newUpCommand() *cli.Command {
 					p.InstanceMarks = map[string]string{}
 				}
 				maps.Copy(p.InstanceMarks, dnsConfigs)
-			}
-
-			var progress *progressRenderer
-			if !cmd.Root().Bool("debug") {
-				progress = newProgressRenderer(cmd.Root().Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(c)
-				defer progress.Stop(c)
 			}
 
 			resources, err := p.Resources(ctx, c, project.ResourcesScale(scale))
@@ -559,7 +562,7 @@ func newUpCommand() *cli.Command {
 				Workers:    cmd.Root().Int("workers"),
 				Debug:      cmd.Root().Bool("debug"),
 				Scale:      scale,
-				Writer:     cmd.Root().Writer,
+				Writer:     cmd.Root().ErrWriter,
 				Reverse:    true,
 				NoHealthd:  !usesHealthd,
 			})

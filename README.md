@@ -221,3 +221,7 @@ Earlier development was on [Gitlab](https://gitlab.com/r3j0/incus-compose/).
 ## License
 
 [Apache 2.0](LICENSE)
+
+`internal/progress/` is derived from
+[Docker Compose](https://github.com/docker/compose) `cmd/display/` (Copyright
+Docker Compose CLI authors, Apache 2.0).

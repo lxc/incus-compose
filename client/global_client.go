@@ -347,6 +347,10 @@ func (c *GlobalClient) watchOperation(ctx context.Context, action Action, r Reso
 			case <-ctx.Done():
 				return
 			}
+
+			if update.StatusCode.IsFinal() {
+				return
+			}
 		}
 	}()
 
@@ -1172,7 +1176,7 @@ type Progress struct {
 }
 
 func (c *GlobalClient) reportProgress(action Action, r Resource, args Options, opAPI incusApi.Operation) {
-	if c.progressHandler == nil {
+	if c.progressHandler == nil || opAPI.StatusCode.IsFinal() {
 		return
 	}
 

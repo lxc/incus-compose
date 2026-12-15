@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -24,6 +22,7 @@ type startArgs struct {
 	Workers  int
 	Debug    bool
 	Writer   io.Writer
+	Progress *progressRenderer
 }
 
 // start starts the project's stopped services.
@@ -36,9 +35,11 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 	// The pre_start runners stop themselves, which may find them not running.
 	c.IgnoreError(client.ActionStop, client.ErrNotRunning)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	if args.Progress != nil {
+		args.Progress.Attach(c)
+	} else if !args.Debug {
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "start")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -181,7 +182,7 @@ func newStartCommand() *cli.Command {
 				Timeout:  cmd.Duration("timeout"),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
-				Writer:   cmd.Root().Writer,
+				Writer:   cmd.Root().ErrWriter,
 			})
 		},
 	}

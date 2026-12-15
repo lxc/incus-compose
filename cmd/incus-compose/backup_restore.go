@@ -183,8 +183,8 @@ func newBackupRestoreCommand() *cli.Command {
 
 			var progress *progressRenderer
 			if !cmd.Root().Bool("debug") {
-				progress = newProgressRenderer(cmd.Root().Writer, noColor(ctx), isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(c)
+				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor(ctx), "restore")
+				progress.Start(ctx, c)
 				defer progress.Stop(c)
 			}
 

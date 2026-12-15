@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"os"
 	"time"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -44,8 +42,8 @@ func newHealthdRestartCommand() *cli.Command {
 			c, h := target.client, target.instance
 
 			if !cmd.Root().Bool("debug") {
-				progress := newProgressRenderer(cmd.Root().Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(c)
+				progress := newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor, "healthd restart")
+				progress.Start(ctx, c)
 				defer progress.Stop(c)
 			}
 

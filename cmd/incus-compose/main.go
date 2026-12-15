@@ -52,6 +52,7 @@ const defaultSleepImage = "ghcr.io/lxc/incus-compose/ic-sleep:{version}"
 const shellCompletionFlag = "--generate-shell-completion"
 
 type noColorKey struct{}
+type progressModeKey struct{}
 
 // errLogged is an internal sentinel error, return it to silence the error but exit 1.
 var errLogged = client.NewError("Logged error")
@@ -502,6 +503,15 @@ func noColor(ctx context.Context) bool {
 	return v
 }
 
+func progressMode(ctx context.Context) string {
+	v, ok := ctx.Value(progressModeKey{}).(string)
+	if !ok || v == "" {
+		return "auto"
+	}
+
+	return v
+}
+
 // selfUpdateWritable reports whether the running executable can be replaced in
 // place. Self-update writes a new binary into the executable's directory and
 // renames it over the target, so directory writability is what matters -- the
@@ -649,6 +659,20 @@ func newRootCommand() *cli.Command {
 				Usage:   `Control when to print ANSI control character ("never", "always", "auto")`,
 				Value:   "auto",
 				Sources: cli.EnvVars("INCUS_COMPOSE_ANSI"),
+			},
+			&cli.StringFlag{
+				Name:    "progress",
+				Usage:   `Set type of progress output ("auto", "tty", "plain", "json", "quiet")`,
+				Value:   "auto",
+				Sources: cli.EnvVars("INCUS_COMPOSE_PROGRESS"),
+				Validator: func(v string) error {
+					switch strings.ToLower(v) {
+					case "", "auto", "tty", "plain", "json", "quiet":
+						return nil
+					default:
+						return errors.New(`must be "auto", "tty", "plain", "json", or "quiet"`)
+					}
+				},
 			},
 			&cli.StringSliceFlag{
 				Name:    "env-file",
@@ -822,7 +846,10 @@ func newRootCommand() *cli.Command {
 			}
 
 			c := client.New(ctx, opts...)
-			return context.WithValue(context.WithValue(ctx, clientKey{}, c), noColorKey{}, noColor), nil
+			ctx = context.WithValue(ctx, clientKey{}, c)
+			ctx = context.WithValue(ctx, noColorKey{}, noColor)
+			ctx = context.WithValue(ctx, progressModeKey{}, strings.ToLower(cmd.String("progress")))
+			return ctx, nil
 		},
 		After: func(ctx context.Context, cmd *cli.Command) error {
 			return nil

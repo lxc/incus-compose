@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"os"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 )
 
@@ -33,8 +31,8 @@ func newHealthdReloadCommand() *cli.Command {
 			hc, h := target.client, target.instance
 
 			if !cmd.Root().Bool("debug") {
-				progress := newProgressRenderer(cmd.Root().Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-				progress.Start(hc)
+				progress := newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor, "healthd reload")
+				progress.Start(ctx, hc)
 				defer progress.Stop(hc)
 			}
 
