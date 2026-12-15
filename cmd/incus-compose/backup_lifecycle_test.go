@@ -226,3 +226,67 @@ func TestE2EBackupRestoreUnknownTimestamp(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(stdout, "restore storage-volume"), "nothing should be restored")
 }
+
+func TestE2EBackupRestoreByName(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	t.Parallel()
+
+	compose := testlib.Fixture(t, "with-backup", "compose.yaml")
+	projectDir := t.TempDir()
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	t.Cleanup(func() {
+		_, err := testlib.RunCompose(context.Background(), t, pn, "", nil, "-f", compose, "down", "--project")
+		if err != nil {
+			t.Errorf("cleaning up project %s: %v", pn, err)
+		}
+
+		deleteBackupProject(context.Background(), t, pn)
+	})
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	writeVolumeMarker(t, c, "vol-data", "v1")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "create", "--live", "--name", "first")
+	require.NoError(t, err)
+
+	writeVolumeMarker(t, c, "vol-data", "v2")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "create", "--live", "--name", "second")
+	require.NoError(t, err)
+
+	writeVolumeMarker(t, c, "vol-data", "v3")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "stop")
+	require.NoError(t, err)
+
+	// Missing name is an error, not a fallback to the newest run.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "restore", "--name", "--yes")
+	require.Error(t, err)
+	assert.Equal(t, "v3", readVolumeMarker(t, c, "vol-data"))
+
+	// Unknown name is an error, not treated as a service name.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "restore", "--name", "--yes", "nonexistent")
+	require.Error(t, err)
+	assert.Equal(t, "v3", readVolumeMarker(t, c, "vol-data"))
+
+	// Restores the named run rather than the newest one.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "restore", "--name", "--yes", "first")
+	require.NoError(t, err)
+	assert.Equal(t, "v1", readVolumeMarker(t, c, "vol-data"))
+
+	// Trailing arguments filter services after the backup name.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "restore", "--name", "--yes", "second", "nonexistent")
+	require.NoError(t, err)
+	assert.Equal(t, "v1", readVolumeMarker(t, c, "vol-data"))
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "restore", "--name", "--yes", "second", "app")
+	require.NoError(t, err)
+	assert.Equal(t, "v2", readVolumeMarker(t, c, "vol-data"))
+}

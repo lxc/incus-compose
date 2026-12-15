@@ -172,6 +172,33 @@ func pickBackupManifest(manifests []backupManifest, timestamp string) (backupMan
 	return backupManifest{}, fmt.Errorf("no backup at %s", timestamp)
 }
 
+// pickBackupManifestByName returns the single run carrying name.
+func pickBackupManifestByName(manifests []backupManifest, name string) (backupManifest, error) {
+	if name == "" {
+		return backupManifest{}, errBackupNameRequired
+	}
+
+	if len(manifests) == 0 {
+		return backupManifest{}, fmt.Errorf("no backups found: %w", client.ErrBackupNotFound)
+	}
+
+	var matched []backupManifest
+	for _, m := range manifests {
+		if m.Name == name {
+			matched = append(matched, m)
+		}
+	}
+
+	if len(matched) == 0 {
+		return backupManifest{}, fmt.Errorf("no backup named %q: %w", name, client.ErrBackupNotFound)
+	}
+	if len(matched) > 1 {
+		return backupManifest{}, fmt.Errorf("%q: %w", name, errBackupNameAmbiguous)
+	}
+
+	return matched[0], nil
+}
+
 func newBackupCreateCommand() *cli.Command {
 	return &cli.Command{
 		Name:          "create",
@@ -246,6 +273,22 @@ func newBackupCreateCommand() *cli.Command {
 				c.WarnError(lock.Unlock, "Failed to release the metadata lock")
 				c.WarnError(sc.Close, "Failed to close the metadata lock sFTP connection")
 			}()
+
+			if backupConfig.Name != "" {
+				manifests, err := readBackupManifests(ctx, bc, backupConfig)
+				if err != nil {
+					c.LogError("Reading the backup manifests", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				for _, m := range manifests {
+					if m.Name == backupConfig.Name {
+						err = fmt.Errorf("backup named %q already exists", backupConfig.Name)
+						c.LogError("Validating backup name", "name", backupConfig.Name, "error", err)
+						return errLogged.Wrap(err)
+					}
+				}
+			}
 
 			resources, err := p.Resources(ctx, c)
 			if err != nil {

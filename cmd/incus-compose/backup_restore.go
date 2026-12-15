@@ -17,6 +17,11 @@ import (
 	"github.com/lxc/incus-compose/project"
 )
 
+var (
+	errBackupNameRequired  = errors.New("--name requires a backup name")
+	errBackupNameAmbiguous = errors.New("multiple backups share this name; restore by timestamp")
+)
+
 // backupRestoreConfirm asks before overwriting live data.
 func backupRestoreConfirm(w io.Writer, timestamp string, volumes []string) (bool, error) {
 	_, err := fmt.Fprintf(w, "This overwrites %d volume(s) with the backup taken at %s: %s\n",
@@ -48,9 +53,13 @@ func newBackupRestoreCommand() *cli.Command {
 	return &cli.Command{
 		Name:          "restore",
 		Usage:         "Restore project volumes from a backup",
-		ArgsUsage:     "[TIMESTAMP] [SERVICE...]",
+		ArgsUsage:     "[TIMESTAMP|NAME] [SERVICE...]",
 		ShellComplete: completeServiceAfterFirst,
 		Flags: []cli.Flag{
+			&cli.BoolFlag{
+				Name:  "name",
+				Usage: "Select backup by name instead of timestamp",
+			},
 			&cli.StringSliceFlag{
 				Name:    "volume",
 				Usage:   "Restore only this volume (repeatable)",
@@ -67,6 +76,10 @@ func newBackupRestoreCommand() *cli.Command {
 			backupPoolFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("name") && cmd.Args().First() == "" {
+				return errBackupNameRequired
+			}
+
 			p, c, err := loadProject(ctx, cmd)
 			if err != nil {
 				return err
@@ -94,9 +107,18 @@ func newBackupRestoreCommand() *cli.Command {
 				return errLogged.Wrap(err)
 			}
 
-			timestamp, services := splitBackupArgs(manifests, cmd.Args().Slice())
+			var m backupManifest
+			var services []string
 
-			m, err := pickBackupManifest(manifests, timestamp)
+			if cmd.Bool("name") {
+				args := cmd.Args().Slice()
+				m, err = pickBackupManifestByName(manifests, args[0])
+				services = args[1:]
+			} else {
+				var timestamp string
+				timestamp, services = splitBackupArgs(manifests, cmd.Args().Slice())
+				m, err = pickBackupManifest(manifests, timestamp)
+			}
 			if err != nil {
 				c.LogError("Finding the backup", "error", err)
 				return errLogged.Wrap(err)

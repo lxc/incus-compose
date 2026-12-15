@@ -297,6 +297,59 @@ func TestE2EBackupCreateNamed(t *testing.T) {
 	assertNoLockFile(t, bp)
 }
 
+func TestE2EBackupCreateDuplicateName(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	t.Parallel()
+
+	compose := testlib.Fixture(t, "with-backup", "compose.yaml")
+	projectDir := t.TempDir()
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	t.Cleanup(func() {
+		_, err := testlib.RunCompose(context.Background(), t, pn, "", nil, "-f", compose, "down", "--project")
+		if err != nil {
+			t.Errorf("cleaning up project %s: %v", pn, err)
+		}
+
+		deleteBackupProject(context.Background(), t, pn)
+	})
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "create", "--name", "daily")
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "create", "--name", "daily")
+	require.Error(t, err)
+
+	bp := openBackupProject(ctx, t, pn)
+	defer func() { _ = bp.Done() }()
+
+	entries := readBackupManifest(t, bp)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "daily", entries[0].Name)
+	assertNoLockFile(t, bp)
+
+	c := projectClient(ctx, t, pn)
+	assert.Equal(t, "Running", instanceStatus(t, c, "app-1"), "duplicate name must fail before stopping services")
+
+	// Deleting the backup frees the name for reuse.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "delete", entries[0].Timestamp)
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "--project-directory", projectDir, "-f", compose, "backup", "create", "--name", "daily")
+	require.NoError(t, err)
+
+	entries = readBackupManifest(t, bp)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "daily", entries[0].Name)
+	assertNoLockFile(t, bp)
+}
+
 func TestE2EBackupCreateIncremental(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)

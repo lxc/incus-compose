@@ -23,13 +23,13 @@ Demo: https://asciinema.org/a/1263992
 incus-compose backup <subcommand>
 ```
 
-| Subcommand                         | Description                                          |
-| ---------------------------------- | ---------------------------------------------------- |
-| `create [SERVICE...]`              | Copy the volumes and take a restore point            |
-| `list`                             | The runs recorded so far                             |
-| `verify [TIMESTAMP]`               | Check a run's restore points are all still there     |
-| `restore [TIMESTAMP] [SERVICE...]` | Put a run's contents back into the project's volumes |
-| `delete [TIMESTAMP]`               | Drop a run, or prune with `--keep-last`              |
+| Subcommand            | Description                                      |
+| --------------------- | ------------------------------------------------ |
+| `create [SERVICE...]` | Copy the volumes and take a restore point        |
+| `list`                | The runs recorded so far                         |
+| `verify [TIMESTAMP]`  | Check a run's restore points are all still there |
+| `restore [TIMESTAMP   | NAME] [SERVICE...]`                              | Put a run's contents back into the project's volumes |
+| `delete [TIMESTAMP]`  | Drop a run, or prune with `--keep-last`          |
 
 Every subcommand takes `--pool`, which overrides
 [`x-incus-compose.backup.pool`](/extras#backup). Bind mounts are not backed up -
@@ -47,7 +47,7 @@ incus-compose backup create [SERVICE...]
 
 | Option   | Description                                                              |
 | -------- | ------------------------------------------------------------------------ |
-| `--name` | Name for this run, shown by `list`                                       |
+| `--name` | Unique name for this run, shown by `list`                                |
 | `--live` | Copy while the services run, which is crash-consistent rather than clean |
 | `--pool` | Storage pool for the backup volumes                                      |
 
@@ -89,24 +89,27 @@ works from a cron.
 ## backup restore
 
 ```
-incus-compose backup restore [TIMESTAMP] [SERVICE...]
+incus-compose backup restore [TIMESTAMP|NAME] [SERVICE...]
 ```
 
 | Option      | Description                                         |
 | ----------- | --------------------------------------------------- |
+| `--name`    | Select backup by name instead of timestamp          |
 | `--volume`  | Restore only this volume (repeatable)               |
 | `--dry-run` | Print what would be restored and stop               |
 | `--yes`     | Restore without asking; required without a terminal |
 | `--pool`    | Storage pool to restore from                        |
 
-Restores the newest run unless a timestamp is given. This overwrites live data,
-so it refuses while any of the services holding those volumes is running - stop
-them first with `incus-compose stop`.
+Restores the newest run unless a timestamp is given, or the named run when
+`--name` is passed. This overwrites live data, so it refuses while any of the
+services holding those volumes is running - stop them first with
+`incus-compose stop`.
 
 ```bash
 incus-compose stop
 incus-compose backup restore --dry-run
 incus-compose backup restore --yes
+incus-compose backup restore --name daily --yes
 incus-compose start
 ```
 
