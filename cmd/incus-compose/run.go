@@ -147,6 +147,28 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		return errLogged.Wrap(err)
 	}
 
+	if !p.ClientConfig.DNS.Disabled {
+		wantsDNS := false
+		for _, res := range myResources {
+			for _, r := range res {
+				net, ok := r.(*client.Network)
+				if ok {
+					_, hasDNS := net.Config.ACLSubjects[shared.ACLTargetDNS]
+					if hasDNS {
+						wantsDNS = true
+					}
+				}
+			}
+		}
+
+		if wantsDNS {
+			dnsAddrs, dnsErr := resolveDNSIPs(ctx, c, args.Timeout)
+			if dnsErr == nil && len(dnsAddrs) > 0 {
+				stampDNSACLSubject(myResources, formatHostCIDRs(dnsAddrs))
+			}
+		}
+	}
+
 	started := func(r client.Resource) bool { return r.IsEnsured() }
 
 	err = stack.ForActionF(client.ActionStart, started).Run(ctx, client.ActionStart, opts...)

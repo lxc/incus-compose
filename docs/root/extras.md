@@ -529,7 +529,7 @@ still added automatically unless a rule explicitly targets `@internal`.
 
 | Rule Key      | Description                                                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `from` / `to` | Source (`ingress`) or destination (`egress`): a compose network name, `<project>:<network>`, `any` (or omitted), a CIDR/IP/range, or `@internal`/`@external` (OVN only).                                                                                           |
+| `from` / `to` | Source (`ingress`) or destination (`egress`): a compose network name, `<project>:<network>`, `any` (or omitted), a CIDR/IP/range, `@internal`/`@external` (OVN only), or `@ic-dns`.                                                                                |
 | `ports`       | Port/protocol entries: `"5432"` (defaults to `tcp`), `"53/udp"`, `"8000-8010/tcp"`, `"*/icmp4"`, `"*/icmp6"`, `"*/tcp"`, `"*/udp"`. Multiple ports for the same protocol are combined into a single comma-separated rule; omitted matches all protocols and ports. |
 | `action`      | `allow` (default), `reject`, `drop`, or `allow-stateless` (`reject`, `drop`, and `allow-stateless` require OVN).                                                                                                                                                   |
 | `state`       | `enabled` (default), `logged`, or `disabled` (`logged` and `disabled` require OVN).                                                                                                                                                                                |
@@ -543,6 +543,12 @@ still added automatically unless a rule explicitly targets `@internal`.
 - **Bridge** (when either network uses the bridge driver): incus-compose
   resolves the target network's allocated IPv4/IPv6 subnets (`ipv4.address` /
   `ipv6.address`).
+- **`@ic-dns`**: incus-compose resolves the running ic-dns sidecar's global IPv4
+  and IPv6 addresses to host CIDRs (`10.40.0.53/32`, or
+  `10.40.0.53/32,fd42::53/128` when dual-stack), for global and project-scoped
+  ic-dns, on OVN and bridge networks. With DNS disabled (`--no-dns` or
+  `x-incus-compose.dns.disabled`) or no sidecar running, `up` logs a warning and
+  omits the rule rather than allowing all destinations.
 
 **Default actions:**
 
@@ -556,7 +562,27 @@ still added automatically unless a rule explicitly targets `@internal`.
   `acl.default.egress` is not `reject` or `drop`, or when `acl.ingress` is empty
   and `acl.default.ingress` is `allow`.
 
+With `acl.default.egress: reject` (or `drop`), name lookups fail until an egress
+rule allows DNS to ic-dns:
+
+```yaml
+networks:
+  default:
+    x-incus-compose:
+      acl:
+        default:
+          egress: reject
+        egress:
+          - to: "@ic-dns"
+            ports: ["53/udp", "53/tcp"]
+```
+
+Quote `"@ic-dns"`: `@` is a reserved indicator at the start of a plain YAML
+scalar.
+
 _Since: v1.4.0_
+
+_Changed v1.4.3: @ic-dns target. _
 
 ### DNS
 

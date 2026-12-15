@@ -41,6 +41,11 @@ form.
 - `ps` shows published ports, in a `PORTS` column and a `ports` JSON field, as
   `0.0.0.0:49153->8888/tcp`. (by @tallica)
 
+- Network ACL rules accept `"@ic-dns"` as a `from`/`to` target, resolved to the
+  running ic-dns sidecar's addresses, so DNS keeps working with
+  `acl.default.egress: reject` without hardcoding the sidecar IP. (by
+  @jochumdev, #314)
+
 - An instance can run another image than its service while
   `user.incus-compose.image-override` is set; `up` no longer recreates it on the
   service's image, and recreates it on the override when the rest of the service
@@ -66,6 +71,16 @@ form.
   carries none. (by @jochumdev)
 
 ### Fixed
+
+- External OVN networks are now peered on both sides with `icompose0` when using
+  global `ic-dns` (and unpeered on `down` when no other project still has
+  instances on the network), without modifying the external network's ACLs or
+  config. (by @jochumdev, #312)
+
+- Network ACL rules targeting the internal global network (`icompose0`) now fail
+  cleanly on `up` without creating colliding peers, while `down` warns and
+  cleans up `ERRORED` reciprocal OVN peers on configured ACL target networks.
+  (by @jochumdev, #313)
 
 - On an Incus cluster with a node-local storage pool or bridge network, `up`
   discovers existing custom volumes (including image auto-volumes) across

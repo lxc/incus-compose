@@ -146,9 +146,18 @@ incus-compose automatically translates the instance NIC to use
 `nictype: bridged` (or `physical` / `macvlan`) with `parent: <name>` instead of
 `network: <name>`.
 
+**External OVN networks and global DNS** - On OVN servers using global `ic-dns`,
+incus-compose creates both sides of the DNS peering between the external OVN
+network and `icompose0` (and removes it on `down` once no other project has
+instances on that network) without modifying the external network's ACLs or
+config. If the external network has user-managed ACLs with
+`default.egress=reject`, those ACLs must permit UDP/TCP port 53 to `ic-dns`.
+
 _Since: v1.2.0_
 
 _Changed: v1.4.0 Unmanaged network resolution. _
+
+_Changed: v1.4.3 ic-dns attaches to external networks. _
 
 ## Automatic DHCP Ranges
 

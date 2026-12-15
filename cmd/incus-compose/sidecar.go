@@ -68,7 +68,7 @@ func sidecarEnsureNetwork(ctx context.Context, c *client.Client, ref sidecarNetw
 		return nil, client.ErrNotEnsured.WithResource(network)
 	}
 
-	if network.IncusName() == globalHealthdNetwork {
+	if network.IncusName() == defaultGlobalNetwork {
 		patch := map[string]string{}
 		cfg := network.State().IncusNetwork.Config
 		if cfg == nil {
@@ -205,7 +205,7 @@ func isLegacyGlobal(ctx context.Context, gc *client.GlobalClient) (bool, error) 
 		return false, err
 	}
 
-	net, _, err := conn.GetNetwork(ctx, "default", globalHealthdNetwork)
+	net, _, err := conn.GetNetwork(ctx, "default", defaultGlobalNetwork)
 	if err == nil && net.Type != "ovn" {
 		return true, nil
 	}
@@ -216,7 +216,7 @@ func isLegacyGlobal(ctx context.Context, gc *client.GlobalClient) (bool, error) 
 			return true, nil
 		}
 
-		net, _, err = conn.GetNetwork(ctx, gc.GlobalProject(), globalHealthdNetwork)
+		net, _, err = conn.GetNetwork(ctx, gc.GlobalProject(), defaultGlobalNetwork)
 		if err == nil && net.Type != "ovn" {
 			return true, nil
 		}
@@ -228,7 +228,7 @@ func isLegacyGlobal(ctx context.Context, gc *client.GlobalClient) (bool, error) 
 // upgradeGlobalProject upgrades the shared global project and icompose0 network
 // to OVN networking if the host supports OVN and legacy bridge resources exist.
 func upgradeGlobalProject(ctx context.Context, gc *client.GlobalClient, network string) (func(), error) {
-	if network != "" && network != globalHealthdNetwork {
+	if network != "" && network != defaultGlobalNetwork {
 		return nil, nil
 	}
 
@@ -286,9 +286,9 @@ func upgradeGlobalProject(ctx context.Context, gc *client.GlobalClient, network 
 	}
 
 	_ = gc.DeleteProject(gc.GlobalProject(), true)
-	_ = conn.DeleteNetwork(ctx, "default", globalHealthdNetwork)
-	gc.InvalidateNetworkType("default", globalHealthdNetwork)
-	gc.InvalidateNetworkType(gc.GlobalProject(), globalHealthdNetwork)
+	_ = conn.DeleteNetwork(ctx, "default", defaultGlobalNetwork)
+	gc.InvalidateNetworkType("default", defaultGlobalNetwork)
+	gc.InvalidateNetworkType(gc.GlobalProject(), defaultGlobalNetwork)
 
 	return upgradeGlobalProject(ctx, gc, network)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -211,53 +212,103 @@ func resolveDNSTarget(ctx context.Context, cmd *cli.Command, gc *client.GlobalCl
 	return target, done, nil
 }
 
-// resolveDNSIP finds the matching ic-dns daemon and returns its IP address.
-func resolveDNSIP(ctx context.Context, c *client.Client, timeout time.Duration) (string, error) {
+// resolveDNSIPs finds the matching ic-dns daemon and returns its global IP addresses (IPv4 first, then IPv6).
+func resolveDNSIPs(ctx context.Context, c *client.Client, timeout time.Duration) ([]netip.Addr, error) {
 	name, proj, err := findDNS(ctx, c)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	targetClient := c
 	if proj != c.IncusProject() {
 		targetClient, err = c.Global().EnsureProject(proj)
 		if err != nil {
-			return "", fmt.Errorf("getting daemon project %s: %w", proj, err)
+			return nil, fmt.Errorf("getting daemon project %s: %w", proj, err)
 		}
 
 		err = targetClient.Open()
 		if err != nil {
-			return "", fmt.Errorf("opening daemon project client: %w", err)
+			return nil, fmt.Errorf("opening daemon project client: %w", err)
 		}
 		defer targetClient.WarnError(targetClient.Done, "Failure during Client.Done()")
 	}
 
 	res, err := targetClient.Resource(client.KindInstance, name, &client.InstanceConfig{})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	inst, ok := res.(*client.Instance)
 	if !ok {
-		return "", errors.New("unexpected resource type for dns")
+		return nil, errors.New("unexpected resource type for dns")
 	}
 
 	ips, err := inst.WaitIPs(ctx, timeout)
 	if err != nil {
-		return "", fmt.Errorf("waiting for dns daemon IP: %w", err)
+		return nil, fmt.Errorf("waiting for dns daemon IP: %w", err)
+	}
+
+	seen := map[netip.Addr]bool{}
+	var addrs []netip.Addr
+
+	add := func(raw string) {
+		addr, parseErr := netip.ParseAddr(raw)
+		if parseErr != nil {
+			return
+		}
+		if seen[addr] {
+			return
+		}
+		seen[addr] = true
+		addrs = append(addrs, addr)
 	}
 
 	for _, iface := range ips {
-		if len(iface.IPv4s) > 0 {
-			return iface.IPv4s[0], nil
+		for _, raw := range iface.IPv4s {
+			add(raw)
 		}
 	}
 
 	for _, iface := range ips {
-		if len(iface.IPv6s) > 0 {
-			return iface.IPv6s[0], nil
+		for _, raw := range iface.IPv6s {
+			add(raw)
 		}
 	}
 
-	return "", errors.New("dns daemon has no IP address")
+	if len(addrs) == 0 {
+		return nil, errors.New("dns daemon has no IP address")
+	}
+
+	return addrs, nil
+}
+
+// formatHostCIDRs formats addresses as comma-joined host CIDRs (/32 for IPv4, /128 for IPv6).
+func formatHostCIDRs(addrs []netip.Addr) string {
+	cidrs := make([]string, len(addrs))
+	for i, addr := range addrs {
+		cidrs[i] = netip.PrefixFrom(addr, addr.BitLen()).String()
+	}
+
+	return strings.Join(cidrs, ",")
+}
+
+// stampDNSACLSubject fills the resolved @ic-dns ACL subject on networks that reference it.
+func stampDNSACLSubject(resources map[string][]client.Resource, subject string) {
+	if subject == "" {
+		return
+	}
+
+	for _, res := range resources {
+		for _, r := range res {
+			net, ok := r.(*client.Network)
+			if !ok {
+				continue
+			}
+
+			_, wantsDNS := net.Config.ACLSubjects[shared.ACLTargetDNS]
+			if wantsDNS {
+				net.Config.ACLSubjects[shared.ACLTargetDNS] = subject
+			}
+		}
+	}
 }

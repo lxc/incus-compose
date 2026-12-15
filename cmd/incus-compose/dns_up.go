@@ -7,6 +7,8 @@ import (
 	"io"
 	"maps"
 	"net/url"
+	"os"
+	"strings"
 	"slices"
 	"time"
 
@@ -238,25 +240,25 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 	}
 	stack.AddOrdered(order, myPResources)
 
+	err = dnsEnsure(ctx, hc, stack, params)
+	if err != nil {
+		return err
+	}
+
 	var resolverNet *client.Network
 	var projectNets []*client.Network
 
 	if params.global {
-		resolverNet, projectNets, err = setupDNSACLs(ctx, c, p, myPResources, hc)
+		resolverNet, projectNets, err = setupDNSACLs(ctx, myPResources, hc)
 		if err != nil {
 			c.LogError("Wiring the shared DNS network", "error", err)
 			return errLogged.Wrap(err)
 		}
 	}
 
-	err = dnsEnsure(ctx, hc, stack, params)
-	if err != nil {
-		return err
-	}
-
 	// After the project networks, so their subnets can be read for the ACL.
 	if resolverNet != nil && len(projectNets) > 0 {
-		release, err := c.Global().Lock(ctx, "network/"+globalDNSNetwork, 30*time.Second)
+		release, err := c.Global().Lock(ctx, "network/"+defaultGlobalNetwork, 30*time.Second)
 		if err != nil {
 			c.LogError("Locking the shared DNS network", "error", err)
 			return errLogged.Wrap(err)
@@ -275,23 +277,22 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 		}
 		if err == nil {
 			for _, net := range projectNets {
-				peer := fmt.Sprintf("%s-%s-dns", p.Name, net.IncusName())
-				hadPeer := slices.ContainsFunc(net.Config.Peers, func(p incusApi.NetworkPeersPost) bool { return p.Name == peer })
-				if !hadPeer {
-					net.Config.Peers = append(net.Config.Peers, incusApi.NetworkPeersPost{
-						Name:          peer,
-						TargetProject: hc.IncusProject(),
-						TargetNetwork: globalDNSNetwork,
-					})
+				peer := dnsPeerName(net)
+
+				err = resolverNet.EnsurePeer(ctx, incusApi.NetworkPeersPost{
+					Name:          peer,
+					TargetProject: net.IncusProject(),
+					TargetNetwork: net.IncusName(),
+				})
+				if err != nil {
+					break
 				}
 
-				err = client.RunAction(ctx, net, client.ActionEnsure, client.OptionCreate())
-				if err == nil {
-					err = client.RunAction(ctx, net, client.ActionStart)
-				}
-				if !hadPeer {
-					net.Config.Peers = slices.DeleteFunc(net.Config.Peers, func(p incusApi.NetworkPeersPost) bool { return p.Name == peer })
-				}
+				err = net.EnsurePeer(ctx, incusApi.NetworkPeersPost{
+					Name:          peer,
+					TargetProject: hc.IncusProject(),
+					TargetNetwork: defaultGlobalNetwork,
+				})
 				if err != nil {
 					break
 				}
@@ -307,11 +308,35 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 	return nil
 }
 
+func dnsPeerName(net *client.Network) string {
+	return fmt.Sprintf("%s-%s-dns", net.IncusProject(), net.IncusName())
+}
+
+func usedByOtherProject(usedBy []string, projectName string) bool {
+	for _, raw := range usedBy {
+		u, err := url.Parse(raw)
+		if err != nil || !strings.HasPrefix(u.Path, "/1.0/instances/") {
+			continue
+		}
+
+		owner := u.Query().Get("project")
+		if owner == "" {
+			owner = incusApi.ProjectDefaultName
+		}
+
+		if owner != projectName {
+			return true
+		}
+	}
+
+	return false
+}
+
 // setupDNSACLs prepares the mutual peering between each project OVN network and
 // the shared resolver's network. The resolver side is created first,
 // then the project side, ensuring Incus pairs them immediately with no races.
-func setupDNSACLs(ctx context.Context, c *client.Client, p *project.Project, resources map[string][]client.Resource, resolver *client.Client) (*client.Network, []*client.Network, error) {
-	resolverRes, err := resolver.Resource(client.KindNetwork, globalDNSNetwork, &client.NetworkConfig{OverrideName: globalDNSNetwork})
+func setupDNSACLs(ctx context.Context, resources map[string][]client.Resource, resolver *client.Client) (*client.Network, []*client.Network, error) {
+	resolverRes, err := resolver.Resource(client.KindNetwork, defaultGlobalNetwork, &client.NetworkConfig{OverrideName: defaultGlobalNetwork})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -321,13 +346,18 @@ func setupDNSACLs(ctx context.Context, c *client.Client, p *project.Project, res
 		return nil, nil, client.ErrUnknown.WithResource(resolverRes)
 	}
 
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 	projectNets := []*client.Network{}
 
 	for _, list := range resources {
 		for _, r := range list {
 			net, ok := r.(*client.Network)
-			if !ok || seen[net.IncusName()] {
+			if !ok {
+				continue
+			}
+
+			key := [2]string{net.IncusProject(), net.IncusName()}
+			if seen[key] {
 				continue
 			}
 
@@ -336,17 +366,8 @@ func setupDNSACLs(ctx context.Context, c *client.Client, p *project.Project, res
 				continue
 			}
 
-			seen[net.IncusName()] = true
+			seen[key] = true
 			projectNets = append(projectNets, net)
-
-			peer := fmt.Sprintf("%s-%s-dns", p.Name, net.IncusName())
-			if !slices.ContainsFunc(resolverNet.Config.Peers, func(p incusApi.NetworkPeersPost) bool { return p.Name == peer }) {
-				resolverNet.Config.Peers = append(resolverNet.Config.Peers, incusApi.NetworkPeersPost{
-					Name:          peer,
-					TargetProject: c.IncusProject(),
-					TargetNetwork: net.IncusName(),
-				})
-			}
 		}
 	}
 
@@ -357,17 +378,22 @@ func setupDNSACLs(ctx context.Context, c *client.Client, p *project.Project, res
 // would stop the ACL from ever being detached once a project's network is gone.
 // It needs the project networks ensured first, to read their subnets.
 func setupResolverACL(ctx context.Context, p *project.Project, resolverNet *client.Network, resources map[string][]client.Resource) error {
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 	ingress := []incusApi.NetworkACLRule{}
 
 	for _, list := range resources {
 		for _, r := range list {
 			net, ok := r.(*client.Network)
-			if !ok || seen[net.IncusName()] || net.Config.Type != "ovn" {
+			if !ok {
 				continue
 			}
 
-			seen[net.IncusName()] = true
+			key := [2]string{net.IncusProject(), net.IncusName()}
+			if seen[key] || net.Type(ctx) != "ovn" {
+				continue
+			}
+
+			seen[key] = true
 
 			subnets, err := net.Subnets(ctx)
 			if err != nil {
@@ -418,7 +444,7 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 		return nil
 	}
 
-	release, err := c.Global().Lock(ctx, "network/"+globalDNSNetwork, 30*time.Second)
+	release, err := c.Global().Lock(ctx, "network/"+defaultGlobalNetwork, 30*time.Second)
 	if err != nil {
 		c.LogError("Locking the shared DNS network", "error", err)
 		return err
@@ -436,7 +462,7 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 	}
 	defer sysClient.WarnError(sysClient.Done, "Failure during Client.Done()")
 
-	resolverRes, err := sysClient.Resource(client.KindNetwork, globalDNSNetwork, &client.NetworkConfig{OverrideName: globalDNSNetwork})
+	resolverRes, err := sysClient.Resource(client.KindNetwork, defaultGlobalNetwork, &client.NetworkConfig{OverrideName: defaultGlobalNetwork})
 	if err != nil {
 		return err
 	}
@@ -466,12 +492,24 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 	// ACL, project-side peer, resolver-side peer.
 	errs := resolverNet.RemoveACL(ctx, fmt.Sprintf("%s-dns", p.Name))
 
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 
 	for _, list := range pResources {
 		for _, r := range list {
 			net, ok := r.(*client.Network)
-			if !ok || seen[net.IncusName()] {
+			if !ok {
+				continue
+			}
+
+			if net.Config.External && !net.IsEnsured() {
+				_, lookupErr := net.LookupExternal()
+				if lookupErr != nil {
+					continue
+				}
+			}
+
+			key := [2]string{net.IncusProject(), net.IncusName()}
+			if seen[key] {
 				continue
 			}
 
@@ -479,9 +517,16 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 				continue
 			}
 
-			seen[net.IncusName()] = true
+			seen[key] = true
 
-			peer := fmt.Sprintf("%s-%s-dns", p.Name, net.IncusName())
+			if net.Config.External {
+				incusNet := net.State().IncusNetwork
+				if incusNet != nil && usedByOtherProject(incusNet.UsedBy, c.IncusProject()) {
+					continue
+				}
+			}
+
+			peer := dnsPeerName(net)
 			errs = errors.Join(errs, net.RemovePeer(ctx, peer))
 			errs = errors.Join(errs, resolverNet.RemovePeer(ctx, peer))
 		}
@@ -700,7 +745,11 @@ func dnsEnsure(ctx context.Context, hc *client.Client, stack *client.Stack, para
 		}
 	}
 
-	err = stack.ForActionF(client.ActionStart, needed).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout), client.OptionNoHealthd())
+	startNeeded := func(r client.Resource) bool {
+		return r.Kind() != client.KindNetwork && needed(r)
+	}
+
+	err = stack.ForActionF(client.ActionStart, startNeeded).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout), client.OptionNoHealthd())
 	if err != nil {
 		hc.LogError("Starting dns resources", "error", err)
 		return errLogged.Wrap(err)

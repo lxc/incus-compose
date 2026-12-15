@@ -95,7 +95,7 @@ func (r *Network) defaultACL() incusApi.NetworkACLsPost {
 
 // ensureACLs creates or updates the network's ACLs and attaches them. An OVN
 // network always gets the default posture; Config.ACL adds the caller's rules.
-func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) error {
+func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string, unresolved map[string]bool) error {
 	if !r.client.Global().HasExtension(shared.Incus75Extension) {
 		return nil
 	}
@@ -121,20 +121,32 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 
 		acl := *r.Config.ACL
 		acl.Name = SanitizeIncusName(acl.Name, -1)
-		if len(resolved) > 0 {
-			acl.Ingress = slices.Clone(r.Config.ACL.Ingress)
-			for i := range acl.Ingress {
-				if sub, ok := resolved[acl.Ingress[i].Source]; ok {
-					acl.Ingress[i].Source = sub
+		if len(resolved) > 0 || len(unresolved) > 0 {
+			ingress := make([]incusApi.NetworkACLRule, 0, len(r.Config.ACL.Ingress))
+			for _, rule := range r.Config.ACL.Ingress {
+				if unresolved[rule.Source] {
+					continue
 				}
+				sub, ok := resolved[rule.Source]
+				if ok {
+					rule.Source = sub
+				}
+				ingress = append(ingress, rule)
 			}
+			acl.Ingress = ingress
 
-			acl.Egress = slices.Clone(r.Config.ACL.Egress)
-			for i := range acl.Egress {
-				if sub, ok := resolved[acl.Egress[i].Destination]; ok {
-					acl.Egress[i].Destination = sub
+			egress := make([]incusApi.NetworkACLRule, 0, len(r.Config.ACL.Egress))
+			for _, rule := range r.Config.ACL.Egress {
+				if unresolved[rule.Destination] {
+					continue
 				}
+				sub, ok := resolved[rule.Destination]
+				if ok {
+					rule.Destination = sub
+				}
+				egress = append(egress, rule)
 			}
+			acl.Egress = egress
 		}
 		acls = append(acls, acl)
 	}
@@ -148,7 +160,7 @@ func (r *Network) ensureACLs(ctx context.Context, resolved map[string]string) er
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 
 	for _, acl := range acls {
 		err = retry.New(
@@ -302,7 +314,7 @@ func (r *Network) deleteACLs(ctx context.Context) error {
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 	var errs error
 
 	for _, name := range names {
@@ -364,7 +376,7 @@ func (r *Network) detachACLs(ctx context.Context, names []string) error {
 			put.Config["security.acls"] = strings.Join(rest, ", ")
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, r.State().ETag)
+		updateErr := conn.UpdateNetwork(ctx, r.IncusProject(), r.IncusName(), put, r.State().ETag)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -421,7 +433,7 @@ func (r *Network) RemoveACL(ctx context.Context, name string) error {
 			return strings.Contains(err.Error(), "in use") || isConcurrencyConflict(err)
 		}),
 	).Do(func() error {
-		delErr := conn.DeleteNetworkACL(ctx, r.incusProject(), name)
+		delErr := conn.DeleteNetworkACL(ctx, r.IncusProject(), name)
 		if delErr != nil && !incusApi.StatusErrorCheck(delErr, http.StatusNotFound) {
 			if strings.Contains(delErr.Error(), "in use") {
 				_ = r.detachACLs(ctx, []string{name})
@@ -452,7 +464,7 @@ func (r *Network) RemovePeer(ctx context.Context, name string) error {
 		return err
 	}
 
-	err = conn.DeleteNetworkPeer(ctx, r.incusProject(), r.IncusName(), name)
+	err = conn.DeleteNetworkPeer(ctx, r.IncusProject(), r.IncusName(), name)
 	if err != nil && (incusApi.StatusErrorCheck(err, http.StatusNotFound) || strings.Contains(err.Error(), "does not support")) {
 		return nil
 	}
@@ -461,6 +473,20 @@ func (r *Network) RemovePeer(ctx context.Context, name string) error {
 	}
 
 	return nil
+}
+
+// EnsurePeer creates or reconciles one peer relationship on the network.
+func (r *Network) EnsurePeer(ctx context.Context, peer incusApi.NetworkPeersPost) error {
+	if r.Type(ctx) != "ovn" {
+		return nil
+	}
+
+	net := r.State().IncusNetwork
+	if net != nil && !net.Managed {
+		return nil
+	}
+
+	return r.ensurePeerOn(ctx, r.IncusProject(), r.IncusName(), peer, r.Config.External)
 }
 
 // ensurePeers creates each configured peer relationship on the network. A peer
@@ -476,11 +502,11 @@ func (r *Network) ensurePeers(ctx context.Context, extra ...incusApi.NetworkPeer
 		return nil
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 	var errs error
 
 	for _, peer := range peers {
-		err := r.ensurePeerOn(ctx, project, r.IncusName(), peer)
+		err := r.ensurePeerOn(ctx, project, r.IncusName(), peer, false)
 		if err != nil {
 			errs = errors.Join(errs, err)
 		}
@@ -489,7 +515,7 @@ func (r *Network) ensurePeers(ctx context.Context, extra ...incusApi.NetworkPeer
 	return errs
 }
 
-func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork string, peer incusApi.NetworkPeersPost) error {
+func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork string, peer incusApi.NetworkPeersPost, preserveExisting bool) error {
 	conn, err := r.client.GlobalConnection()
 	if err != nil {
 		return err
@@ -527,6 +553,10 @@ func (r *Network) ensurePeerOn(ctx context.Context, hostProject, hostNetwork str
 		}
 
 		if haveName != nil && haveTarget != nil && haveName.Name == haveTarget.Name && haveName.Status != incusApi.NetworkStatusErrored {
+			return nil
+		}
+
+		if preserveExisting && haveTarget != nil && haveTarget.Status != incusApi.NetworkStatusErrored {
 			return nil
 		}
 
@@ -574,7 +604,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 		return err
 	}
 
-	project := r.incusProject()
+	project := r.IncusProject()
 
 	existing, err := conn.GetNetworkPeers(ctx, project, r.IncusName())
 	if err != nil {
@@ -586,6 +616,7 @@ func (r *Network) deletePeers(ctx context.Context) error {
 	}
 
 	recipName := SanitizePeerName(project, r.IncusName())
+	cleaned := map[[2]string]bool{}
 	var errs error
 
 	for _, peer := range existing {
@@ -598,9 +629,50 @@ func (r *Network) deletePeers(ctx context.Context) error {
 		}
 
 		if targetProject != "" && targetNetwork != "" {
+			cleaned[[2]string{targetProject, targetNetwork}] = true
+
 			recipErr := conn.DeleteNetworkPeer(ctx, targetProject, targetNetwork, recipName)
 			if recipErr != nil &&
 				!incusApi.StatusErrorCheck(recipErr, http.StatusNotFound) &&
+				!strings.Contains(recipErr.Error(), "does not support") &&
+				!strings.Contains(recipErr.Error(), "in use") {
+				errs = errors.Join(errs, fmt.Errorf("deleting reciprocal network peer %q on %s/%s: %w", recipName, targetProject, targetNetwork, recipErr))
+			}
+		}
+	}
+
+	if r.Config.ACL != nil {
+		globalProj := SanitizeProjectName(r.client.Global().GlobalProject())
+		globalNet := r.client.Global().GlobalNetwork()
+
+		for ref, target := range r.Config.ACLNetworks {
+			if target == r {
+				continue
+			}
+
+			if globalNet != "" && target.client.IncusProject() == globalProj && target.IncusName() == globalNet {
+				r.client.LogWarn("ACL target references internal network", "network", r.Name(), "target", ref, "internal_network", globalNet)
+			}
+
+			if target.Config.External && !target.IsEnsured() {
+				_, lookupErr := target.LookupExternal()
+				if lookupErr != nil {
+					continue
+				}
+			}
+
+			targetProject := target.IncusProject()
+			targetNetwork := target.IncusName()
+			if targetProject == "" || targetNetwork == "" || cleaned[[2]string{targetProject, targetNetwork}] {
+				continue
+			}
+
+			cleaned[[2]string{targetProject, targetNetwork}] = true
+
+			recipErr := conn.DeleteNetworkPeer(ctx, targetProject, targetNetwork, recipName)
+			if recipErr != nil &&
+				!incusApi.StatusErrorCheck(recipErr, http.StatusNotFound) &&
+				!incusApi.StatusErrorCheck(recipErr, http.StatusForbidden) &&
 				!strings.Contains(recipErr.Error(), "does not support") &&
 				!strings.Contains(recipErr.Error(), "in use") {
 				errs = errors.Join(errs, fmt.Errorf("deleting reciprocal network peer %q on %s/%s: %w", recipName, targetProject, targetNetwork, recipErr))

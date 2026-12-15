@@ -82,6 +82,9 @@ type ClientConfig struct {
 	// GlobalProject is the project holding the instances the library runs.
 	GlobalProject string
 
+	// GlobalNetwork is the internal network in GlobalProject shared by sidecars.
+	GlobalNetwork string
+
 	// LocksVolume is the storage volume holding advisory locks in GlobalProject.
 	LocksVolume string
 
@@ -166,6 +169,11 @@ func ClientCacheProject(n string) ClientOption {
 // ClientGlobalProject sets the project holding the library's own instances.
 func ClientGlobalProject(n string) ClientOption {
 	return func(c *ClientConfig) { c.GlobalProject = n }
+}
+
+// ClientGlobalNetwork sets the internal network name in GlobalProject.
+func ClientGlobalNetwork(n string) ClientOption {
+	return func(c *ClientConfig) { c.GlobalNetwork = n }
 }
 
 // ClientLocksVolume sets the storage volume name holding advisory locks in GlobalProject.
@@ -1406,6 +1414,11 @@ func (c *GlobalClient) HTTPSAddress() (string, error) {
 // GlobalProject returns the project holding the instances the library runs.
 func (c *GlobalClient) GlobalProject() string {
 	return c.config.GlobalProject
+}
+
+// GlobalNetwork returns the internal network name in GlobalProject.
+func (c *GlobalClient) GlobalNetwork() string {
+	return c.config.GlobalNetwork
 }
 
 // Restricted reports whether the certificate is restricted to projects: it can

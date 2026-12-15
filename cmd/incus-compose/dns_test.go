@@ -35,9 +35,9 @@ func TestParseDNSNetwork(t *testing.T) {
 			network: "",
 			global:  true,
 			want: sidecarNetworkRef{
-				name:      globalDNSNetwork,
+				name:      defaultGlobalNetwork,
 				deflt:     true,
-				incusName: globalDNSNetwork,
+				incusName: defaultGlobalNetwork,
 			},
 		},
 		{
@@ -544,6 +544,61 @@ func TestCalcIPv4DNSAddress(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 			require.Equal(t, tt.wantGateway, gw)
+		})
+	}
+}
+
+func TestUsedByOtherProject(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		usedBy  []string
+		project string
+		want    bool
+	}{
+		{
+			name:    "empty",
+			usedBy:  nil,
+			project: "alpha",
+			want:    false,
+		},
+		{
+			name:    "only own instances",
+			usedBy:  []string{"/1.0/instances/web-1?project=alpha"},
+			project: "alpha",
+			want:    false,
+		},
+		{
+			name:    "instance in another project",
+			usedBy:  []string{"/1.0/instances/web-1?project=alpha", "/1.0/instances/db-1?project=beta"},
+			project: "alpha",
+			want:    true,
+		},
+		{
+			name:    "instance in default project when project is non-default",
+			usedBy:  []string{"/1.0/instances/legacy"},
+			project: "alpha",
+			want:    true,
+		},
+		{
+			name:    "instance in default project when project is default",
+			usedBy:  []string{"/1.0/instances/legacy"},
+			project: "default",
+			want:    false,
+		},
+		{
+			name:    "non-instance URLs are ignored",
+			usedBy:  []string{"/1.0/profiles/default?project=beta", "/1.0/networks/ext/peers/p?project=beta"},
+			project: "alpha",
+			want:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, usedByOtherProject(tt.usedBy, tt.project))
 		})
 	}
 }

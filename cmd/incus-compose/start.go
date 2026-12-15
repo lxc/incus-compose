@@ -82,8 +82,11 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 	}
 
 	if !p.ClientConfig.DNS.Disabled {
-		dnsIP, err := resolveDNSIP(ctx, c, args.Timeout)
-		if err == nil && dnsIP != "" {
+		dnsAddrs, err := resolveDNSIPs(ctx, c, args.Timeout)
+		if err == nil && len(dnsAddrs) > 0 {
+			dnsIP := dnsAddrs[0].String()
+			stampDNSACLSubject(myResources, formatHostCIDRs(dnsAddrs))
+
 			zone := p.ClientConfig.DNS.Zone
 			if zone == "" {
 				pConfig, pErr := c.Global().ProjectConfig(p.Name)

@@ -127,14 +127,15 @@ func configureNetworkACL(c *client.Client, p *types.Project, name, serviceName, 
 	}
 
 	aclNetworks := map[string]*client.Network{}
+	aclSubjects := map[string]string{}
 
-	ingressRules, err := compileACLRules(c, p, "ingress", serviceName, uplink, isOVN, aclCfg.Ingress, aclNetworks)
+	ingressRules, err := compileACLRules(c, p, "ingress", serviceName, uplink, isOVN, aclCfg.Ingress, aclNetworks, aclSubjects)
 	if err != nil {
 		network.Config.ACL = nil
 		return err
 	}
 
-	egressRules, err := compileACLRules(c, p, "egress", serviceName, uplink, isOVN, aclCfg.Egress, aclNetworks)
+	egressRules, err := compileACLRules(c, p, "egress", serviceName, uplink, isOVN, aclCfg.Egress, aclNetworks, aclSubjects)
 	if err != nil {
 		network.Config.ACL = nil
 		return err
@@ -147,10 +148,14 @@ func configureNetworkACL(c *client.Client, p *types.Project, name, serviceName, 
 		network.Config.ACLNetworks = aclNetworks
 	}
 
+	if len(aclSubjects) > 0 {
+		network.Config.ACLSubjects = aclSubjects
+	}
+
 	return nil
 }
 
-func compileACLRules(c *client.Client, p *types.Project, direction, serviceName, uplink string, isOVN bool, rules []xicNetworkACLRule, aclNetworks map[string]*client.Network) ([]incusApi.NetworkACLRule, error) {
+func compileACLRules(c *client.Client, p *types.Project, direction, serviceName, uplink string, isOVN bool, rules []xicNetworkACLRule, aclNetworks map[string]*client.Network, aclSubjects map[string]string) ([]incusApi.NetworkACLRule, error) {
 	out := []incusApi.NetworkACLRule{}
 
 	for _, rule := range rules {
@@ -189,7 +194,7 @@ func compileACLRules(c *client.Client, p *types.Project, direction, serviceName,
 			return nil, fmt.Errorf("acl rule state %q is only supported on OVN networks", rule.State)
 		}
 
-		subject, err := resolveACLTarget(c, p, rawTarget, serviceName, uplink, isOVN, aclNetworks)
+		subject, err := resolveACLTarget(c, p, rawTarget, serviceName, uplink, isOVN, aclNetworks, aclSubjects)
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +249,7 @@ func compileACLRules(c *client.Client, p *types.Project, direction, serviceName,
 	return out, nil
 }
 
-func resolveACLTarget(c *client.Client, p *types.Project, target, serviceName, uplink string, isOVN bool, aclNetworks map[string]*client.Network) (string, error) {
+func resolveACLTarget(c *client.Client, p *types.Project, target, serviceName, uplink string, isOVN bool, aclNetworks map[string]*client.Network, aclSubjects map[string]string) (string, error) {
 	if target == "" || target == "any" {
 		return "", nil
 	}
@@ -253,6 +258,12 @@ func resolveACLTarget(c *client.Client, p *types.Project, target, serviceName, u
 		if !isOVN {
 			return "", fmt.Errorf("acl selector %q is only supported on OVN networks", target)
 		}
+
+		return target, nil
+	}
+
+	if target == shared.ACLTargetDNS {
+		aclSubjects[target] = ""
 
 		return target, nil
 	}

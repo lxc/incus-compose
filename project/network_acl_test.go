@@ -278,6 +278,76 @@ func TestNetworkACLCompilation(t *testing.T) {
 		assert.Equal(t, "logged", backendNet.Config.ACL.Ingress[1].State)
 	})
 
+	t.Run("@ic-dns target compiles on both bridge and ovn networks", func(t *testing.T) {
+		t.Parallel()
+
+		for _, driver := range []string{"bridge", "ovn"} {
+			t.Run(driver, func(t *testing.T) {
+				t.Parallel()
+
+				c := baseClient.Clone()
+
+				p := &types.Project{
+					Name: "dnsproj",
+					Networks: types.Networks{
+						"app": {
+							Driver: driver,
+							Extensions: types.Extensions{
+								"x-incus-compose": map[string]any{
+									"acl": map[string]any{
+										"egress": []any{
+											map[string]any{
+												"to":    shared.ACLTargetDNS,
+												"ports": []any{"53/udp", "53/tcp"},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				}
+
+				service := types.ServiceConfig{
+					Name: "web",
+					ContainerSpec: types.ContainerSpec{
+						Networks: map[string]*types.ServiceNetworkConfig{"app": {}},
+					},
+				}
+
+				_, _, err := instanceNetworkDevices(c, p, service, "web-1")
+				require.NoError(t, err)
+
+				rNet, err := c.Resource(client.KindNetwork, "app", nil)
+				require.NoError(t, err)
+				appNet, ok := rNet.(*client.Network)
+				require.True(t, ok)
+				require.NotNil(t, appNet.Config.ACL)
+
+				assert.Equal(t, map[string]string{shared.ACLTargetDNS: ""}, appNet.Config.ACLSubjects)
+				assert.Empty(t, appNet.Config.ACLNetworks)
+				assert.Equal(t, []incusApi.NetworkACLRule{
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     shared.ACLTargetDNS,
+						Protocol:        "udp",
+						DestinationPort: "53",
+						Description:     "incus-client: default:egress to @ic-dns (udp/53)",
+					},
+					{
+						Action:          "allow",
+						State:           "enabled",
+						Destination:     shared.ACLTargetDNS,
+						Protocol:        "tcp",
+						DestinationPort: "53",
+						Description:     "incus-client: default:egress to @ic-dns (tcp/53)",
+					},
+				}, appNet.Config.ACL.Egress)
+			})
+		}
+	})
+
 	t.Run("bridge rejects ovn-only acl knobs", func(t *testing.T) {
 		t.Parallel()
 

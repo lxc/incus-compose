@@ -230,4 +230,7 @@ var (
 
 	// ErrRestoreFailed indicates a restore failed.
 	ErrRestoreFailed = NewError("restore failed")
+
+	// ErrACLInternalNetwork indicates an ACL rule targets the internal global network.
+	ErrACLInternalNetwork = NewError("ACL target cannot reference internal network")
 )

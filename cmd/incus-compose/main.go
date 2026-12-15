@@ -37,6 +37,10 @@ const managedKey = "user.incus-compose.managed"
 // defaultGlobalProject holds the locks, the tools volume and the shared
 // sidecars unless --global-project names another.
 const defaultGlobalProject = "incus-compose"
+
+// defaultGlobalNetwork is the shared sidecars' own network, so they depend on
+// nothing about how the default project is set up.
+const defaultGlobalNetwork = "icompose0"
 const locksVolume = "locks"
 const toolsVolume = "incus-compose-tools"
 const toolsMount = "/incus-compose-tools"
@@ -826,6 +830,7 @@ func newRootCommand() *cli.Command {
 
 			opts := []client.ClientOption{
 				client.ClientGlobalProject(cmd.String("global-project")),
+				client.ClientGlobalNetwork(defaultGlobalNetwork),
 				client.ClientLocksVolume(locksVolume),
 				client.ClientToolsVolume(toolsVolume),
 				client.ClientToolsMount(toolsMount),

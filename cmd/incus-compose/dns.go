@@ -27,9 +27,8 @@ const (
 )
 
 const (
-	globalDNSName    = "ic-dns"
-	globalDNSNetwork = "icompose0"
-	dnsVolume        = "ic-dns"
+	globalDNSName = "ic-dns"
+	dnsVolume     = "ic-dns"
 )
 
 // dnsInstanceName returns the sidecar's Incus instance name.
@@ -430,7 +429,7 @@ func dnsGetResources(c *client.Client, params dnsParams) (*client.Instance, []cl
 
 		var gateway4 string
 		ipv4 := params.ipv4Address
-		if ipv4 == "" && network.IncusName() == globalDNSNetwork {
+		if ipv4 == "" && network.IncusName() == defaultGlobalNetwork {
 			cfg := network.State().IncusNetwork.Config
 			if cfg != nil && cfg["ipv4.address"] != "" && cfg["ipv4.address"] != "none" {
 				dnsCIDR, gw, err := calcIPv4DNSAddress(cfg["ipv4.address"])
@@ -539,7 +538,7 @@ func addIPv4Offset(addr netip.Addr, offset uint64) netip.Addr {
 func parseDNSNetwork(c *client.Client, network string, global bool) (sidecarNetworkRef, error) {
 	if network == "" {
 		if global {
-			return sidecarNetworkRef{name: globalDNSNetwork, deflt: true, incusName: globalDNSNetwork}, nil
+			return sidecarNetworkRef{name: defaultGlobalNetwork, deflt: true, incusName: defaultGlobalNetwork}, nil
 		}
 
 		return sidecarNetworkRef{name: "default", deflt: true}, nil

@@ -1,5 +1,8 @@
 package shared
 
+// ACLTargetDNS is the compose ACL target naming the ic-dns sidecar's addresses.
+const ACLTargetDNS = "@ic-dns"
+
 // DNS constants for ic-dns configuration and discovery.
 const (
 	DNSKeyPrefix = "user.dns."

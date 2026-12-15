@@ -397,7 +397,12 @@ func healthdEnsure(ctx context.Context, hc *client.Client, stack *client.Stack, 
 		}
 	}
 
-	if err := stack.ForActionF(client.ActionStart, needed).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout)); err != nil {
+	startNeeded := func(r client.Resource) bool {
+		return r.Kind() != client.KindNetwork && needed(r)
+	}
+
+	err = stack.ForActionF(client.ActionStart, startNeeded).Run(ctx, client.ActionStart, client.OptionTimeout(params.timeout))
+	if err != nil {
 		hc.LogError("Starting healthd resources", "error", err)
 		return errLogged.Wrap(err)
 	}

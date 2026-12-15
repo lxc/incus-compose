@@ -56,6 +56,10 @@ type NetworkConfig struct {
 	// resources so Start can resolve them to peers or CIDRs after Ensure.
 	ACLNetworks map[string]*Network
 
+	// ACLSubjects maps symbolic non-network ACL targets (such as `@ic-dns`)
+	// to their resolved Incus ACL subjects before Start.
+	ACLSubjects map[string]string
+
 	// Peers are the peer relationships to create on this network.
 	Peers []incusApi.NetworkPeersPost
 }
@@ -317,13 +321,22 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 	}
 
 	var resolved map[string]string
+	var unresolved map[string]bool
 	var extraPeers []incusApi.NetworkPeersPost
 
 	if r.Config.ACL != nil && len(r.Config.ACLNetworks) > 0 {
 		resolved = make(map[string]string, len(r.Config.ACLNetworks))
 		localOVN := r.Type(ctx) == "ovn"
+		globalProj := SanitizeProjectName(r.client.Global().GlobalProject())
+		globalNet := r.client.Global().GlobalNetwork()
 
 		for ref, target := range r.Config.ACLNetworks {
+			if globalNet != "" && target.client.IncusProject() == globalProj && target.IncusName() == globalNet {
+				err = ErrACLInternalNetwork.WithText(fmt.Sprintf("%q (%s)", ref, globalNet))
+
+				return r.client.hookAfter(ctx, ActionStart, r, options, err)
+			}
+
 			if !target.IsEnsured() {
 				ensureErr := target.Ensure(ctx, OptionCreate())
 				if ensureErr != nil {
@@ -334,30 +347,39 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 			}
 
 			if localOVN && target.Type(ctx) == "ovn" {
-				peerName := SanitizePeerName(target.incusProject(), target.IncusName())
-				peer := incusApi.NetworkPeersPost{
-					Name:          peerName,
-					TargetProject: target.incusProject(),
-					TargetNetwork: target.IncusName(),
-				}
+				targetProj := target.IncusProject()
+				targetNet := target.IncusName()
+				peerName := SanitizePeerName(targetProj, targetNet)
 
-				if !slices.ContainsFunc(r.Config.Peers, func(p incusApi.NetworkPeersPost) bool {
-					return p.TargetProject == peer.TargetProject && p.TargetNetwork == peer.TargetNetwork
-				}) && !slices.ContainsFunc(extraPeers, func(p incusApi.NetworkPeersPost) bool {
-					return p.TargetProject == peer.TargetProject && p.TargetNetwork == peer.TargetNetwork
-				}) {
-					extraPeers = append(extraPeers, peer)
+				existingIdx := slices.IndexFunc(r.Config.Peers, func(p incusApi.NetworkPeersPost) bool {
+					return p.TargetProject == targetProj && p.TargetNetwork == targetNet
+				})
+				if existingIdx >= 0 {
+					peerName = SanitizeIncusName(r.Config.Peers[existingIdx].Name, -1)
+				} else {
+					extraIdx := slices.IndexFunc(extraPeers, func(p incusApi.NetworkPeersPost) bool {
+						return p.TargetProject == targetProj && p.TargetNetwork == targetNet
+					})
+					if extraIdx >= 0 {
+						peerName = SanitizeIncusName(extraPeers[extraIdx].Name, -1)
+					} else {
+						extraPeers = append(extraPeers, incusApi.NetworkPeersPost{
+							Name:          peerName,
+							TargetProject: targetProj,
+							TargetNetwork: targetNet,
+						})
+					}
 				}
 
 				recip := incusApi.NetworkPeersPost{
-					Name:          SanitizePeerName(r.incusProject(), r.IncusName()),
-					TargetProject: r.incusProject(),
+					Name:          SanitizePeerName(r.IncusProject(), r.IncusName()),
+					TargetProject: r.IncusProject(),
 					TargetNetwork: r.IncusName(),
 				}
 
-				recipErr := r.ensurePeerOn(ctx, target.incusProject(), target.IncusName(), recip)
+				recipErr := r.ensurePeerOn(ctx, targetProj, targetNet, recip, false)
 				if recipErr != nil {
-					err = fmt.Errorf("network %q: creating reciprocal peer on %s/%s: %w", r.Name(), target.incusProject(), target.IncusName(), recipErr)
+					err = fmt.Errorf("network %q: creating reciprocal peer on %s/%s: %w", r.Name(), targetProj, targetNet, recipErr)
 
 					return r.client.hookAfter(ctx, ActionStart, r, options, err)
 				}
@@ -382,17 +404,37 @@ func (r *Network) Start(ctx context.Context, opts ...Option) error {
 		}
 	}
 
+	if r.Config.ACL != nil && len(r.Config.ACLSubjects) > 0 {
+		for ref, sub := range r.Config.ACLSubjects {
+			if sub == "" {
+				r.client.LogWarn("Skipping ACL rule for unresolved target", "network", r.Name(), "target", ref)
+				if unresolved == nil {
+					unresolved = map[string]bool{}
+				}
+				unresolved[ref] = true
+
+				continue
+			}
+
+			if resolved == nil {
+				resolved = make(map[string]string, len(r.Config.ACLSubjects))
+			}
+			resolved[ref] = sub
+		}
+	}
+
 	err = r.ensurePeers(ctx, extraPeers...)
 	if err != nil {
 		return r.client.hookAfter(ctx, ActionStart, r, options, err)
 	}
 
-	err = r.ensureACLs(ctx, resolved)
+	err = r.ensureACLs(ctx, resolved, unresolved)
 
 	return r.client.hookAfter(ctx, ActionStart, r, options, err)
 }
 
-func (r *Network) incusProject() string {
+// IncusProject returns the Incus project that owns this network.
+func (r *Network) IncusProject() string {
 	if r.client.FeaturesNetworks() {
 		return r.client.incusProject
 	}
@@ -409,7 +451,7 @@ func (r *Network) readProject() string {
 		return r.client.incusProject
 	}
 
-	return r.incusProject()
+	return r.IncusProject()
 }
 
 // get fetches the network under name, whose daemon-side name it publishes.
@@ -471,7 +513,7 @@ func (r *Network) create(ctx context.Context) error {
 		}
 	}
 
-	proj := r.incusProject()
+	proj := r.IncusProject()
 	if r.client.Global().IsClustered() && r.Config.Type != "ovn" {
 		members, membersErr := r.client.Global().ClusterMembers()
 		if membersErr != nil {
@@ -656,7 +698,7 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionDelete, r, options, err)
 	}
 
-	err = conn.DeleteNetwork(ctx, r.incusProject(), r.IncusName())
+	err = conn.DeleteNetwork(ctx, r.IncusProject(), r.IncusName())
 	r.clearState()
 
 	r.client.resources.Remove(r)
@@ -685,7 +727,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 		retry.LastErrorOnly(true),
 		retry.RetryIf(isConcurrencyConflict),
 	).Do(func() error {
-		net, etag, readErr := conn.GetNetwork(ctx, r.incusProject(), r.IncusName())
+		net, etag, readErr := conn.GetNetwork(ctx, r.IncusProject(), r.IncusName())
 		if readErr != nil {
 			return readErr
 		}
@@ -695,7 +737,7 @@ func (r *Network) PatchConfig(ctx context.Context, config map[string]string) err
 			Config:      config,
 		}
 
-		updateErr := conn.PatchNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
+		updateErr := conn.PatchNetwork(ctx, r.IncusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -857,7 +899,7 @@ func (r *Network) updateDNSAliases(ctx context.Context, ownedServices []string, 
 			put.Config["raw.dnsmasq"] = raw
 		}
 
-		updateErr := conn.UpdateNetwork(ctx, r.incusProject(), r.IncusName(), put, etag)
+		updateErr := conn.UpdateNetwork(ctx, r.IncusProject(), r.IncusName(), put, etag)
 		if updateErr != nil {
 			return updateErr
 		}
