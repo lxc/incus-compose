@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"strings"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -37,8 +35,8 @@ func pause(ctx context.Context, p *project.Project, c *client.Client, action cli
 	c.IgnoreError(action, client.ErrNotEnsured)
 
 	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, string(action))
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -136,7 +134,7 @@ func newPauseCommand(action client.Action) *cli.Command {
 				WithDeps: cmd.Bool("with-deps"),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
-				Writer:   cmd.Root().Writer,
+				Writer:   cmd.Root().ErrWriter,
 			})
 		},
 	}

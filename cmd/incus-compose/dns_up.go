@@ -7,12 +7,10 @@ import (
 	"io"
 	"maps"
 	"net/url"
-	"os"
 	"slices"
 	"time"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -42,6 +40,7 @@ type dnsUpArgs struct {
 	Trace         bool
 	Writer        io.Writer
 	AllowTransfer []string
+	Progress      *progressRenderer
 }
 
 // resolveDNSScope returns the scope for the project, first match wins.
@@ -145,9 +144,12 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 		"scope", scope, "image", params.image,
 		"network", params.network, "ipv4", params.ipv4Address, "ipv6", params.ipv6Address)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	progress := args.Progress
+	if progress != nil {
+		progress.Attach(c)
+	} else if !args.Debug {
+		progress = newProgressRenderer(args.Writer, progressMode(ctx), noColor, "dns up")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -212,6 +214,9 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 	}
 
 	hc.IgnoreError(client.ActionStart, client.ErrRunning)
+	if progress != nil {
+		progress.Attach(hc)
+	}
 
 	stack := client.NewStack(hc, client.StackWorkers(params.stackWorkers), client.StackFailFast())
 
@@ -577,8 +582,8 @@ func dnsUpGlobal(ctx context.Context, gc *client.GlobalClient, cfg project.XICDN
 	hc.LogDebug("DNS", "scope", shared.DNSScopeGlobal, "image", params.image)
 
 	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor(ctx), isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(hc)
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor(ctx), "dns up")
+		progress.Start(ctx, hc)
 		defer progress.Stop(hc)
 	}
 
@@ -826,7 +831,7 @@ func newDNSUpCommand() *cli.Command {
 				Workers:       cmd.Root().Int("workers"),
 				Debug:         cmd.Root().Bool("debug"),
 				Trace:         cmd.Root().Bool("trace"),
-				Writer:        cmd.Root().Writer,
+				Writer:        cmd.Root().ErrWriter,
 				AllowTransfer: cmd.StringSlice("allow-transfer"),
 			}
 

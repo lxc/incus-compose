@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
-	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -24,20 +22,23 @@ type pullArgs struct {
 	IgnoreBuildable    bool
 	IgnorePullFailures bool
 
-	Pull    client.PullMode
-	Scale   map[string]int
-	Workers int
-	Debug   bool
-	Writer  io.Writer
+	Pull     client.PullMode
+	Scale    map[string]int
+	Workers  int
+	Debug    bool
+	Writer   io.Writer
+	Progress *progressRenderer
 }
 
 // pull fetches the images of the project's services.
 func pull(ctx context.Context, p *project.Project, c *client.Client, args pullArgs) error {
 	noColor := noColor(ctx)
 
-	if !args.Debug {
-		progress := newProgressRenderer(args.Writer, noColor, isatty.IsTerminal(os.Stdout.Fd()))
-		progress.Start(c)
+	if args.Progress != nil {
+		args.Progress.Attach(c)
+	} else if !args.Debug {
+		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "pull")
+		progress.Start(ctx, c)
 		defer progress.Stop(c)
 	}
 
@@ -235,7 +236,7 @@ func newPullCommand() *cli.Command {
 				Pull:               pullMode,
 				Workers:            cmd.Root().Int("workers"),
 				Debug:              cmd.Root().Bool("debug"),
-				Writer:             cmd.Root().Writer,
+				Writer:             cmd.Root().ErrWriter,
 			})
 		},
 	}

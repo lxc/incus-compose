@@ -1,126 +1,83 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/lxc/incus/v7/shared/units"
-	"golang.org/x/term"
 
 	"github.com/lxc/incus-compose/client"
+	"github.com/lxc/incus-compose/internal/progress"
 )
 
-// ANSI control sequences. Color is gated on noColor; cursor movement is gated
-// on the animate flag (set only for a real terminal), so piped output and
-// NO_COLOR both degrade cleanly.
-const (
-	ansiUp         = "\033[A"    // move cursor up one line
-	ansiClearEnd   = "\033[K"    // clear from cursor to end of line
-	ansiClearDown  = "\033[J"    // clear from cursor to end of screen
-	ansiHideCursor = "\033[?25l" // hide the cursor
-	ansiShowCursor = "\033[?25h" // show the cursor
-	colorGreen     = "\033[32m"
-	colorYellow    = "\033[33m"
-	colorRed       = "\033[31m"
-	colorReset     = "\033[0m"
-
-	actionWidth = 8
-	kindWidth   = 18
-	labelWidth  = 38
-	barWidth    = 20
-)
-
-// spinFrames is an ASCII spinner; braille frames would violate the no-non-ASCII
-// rule and misrender in narrow terminals.
-var spinFrames = []string{"-", "\\", "|", "/"}
-
-// progressLine is the live state of one resource action.
-type progressLine struct {
-	action    string
-	kind      string
-	name      string
-	percent   int    // -1 when the operation reports no percentage (OCI pulls)
-	text      string // latest status text from Incus
-	done      bool
-	err       error  // set when the action failed; rendered as an error line
-	lastPlain string // last message emitted in non-animated mode (dedup)
-}
-
-// progressRenderer turns the client's progress callbacks into terminal output.
-// Operations run in parallel, so handle may be called concurrently; all state
-// is guarded by mu.
+// progressRenderer bridges client lifecycle hooks and progress callbacks into
+// an internal/progress Processor.
 type progressRenderer struct {
-	out     io.Writer
-	noColor bool
-	animate bool       // redraw in place with a spinner (real terminal only)
-	width   func() int // terminal width in columns, 0 disables truncation
+	proc      progress.Processor
+	mode      string
+	operation string
 
-	logWriter io.Writer // The logwriter we bypass between Start() and Stop()
-
-	mu      sync.Mutex
-	order   []string
-	lines   map[string]*progressLine
-	spin    int
-	drawn   int    // lines drawn in the last frame (animate mode)
-	logBuf  []byte // partial log line buffered by the bypass writer
-	stopped bool
-	stopCh  chan struct{}
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	logWriter io.Writer
+	attached  map[*client.Client]bool
+	stopped   bool
+	hasError  bool
 }
 
-func newProgressRenderer(out io.Writer, noColor, animate bool) *progressRenderer {
+func newProgressRenderer(out io.Writer, mode string, noColor bool, operation string) *progressRenderer {
+	m := strings.ToLower(mode)
+
+	var proc progress.Processor
+	switch m {
+	case "tty":
+		proc = progress.TTY(out, progress.WithNoColor(noColor))
+	case "plain":
+		proc = progress.Plain(out)
+	case "json":
+		proc = progress.JSON(out)
+	case "quiet":
+		proc = progress.Quiet(out)
+	default:
+		proc = progress.Auto(out, progress.WithNoColor(noColor))
+	}
+
 	return &progressRenderer{
-		out:     out,
-		noColor: noColor,
-		animate: animate,
-		width:   termWidth,
-		lines:   map[string]*progressLine{},
-		stopCh:  make(chan struct{}),
+		proc:      proc,
+		mode:      m,
+		operation: operation,
+		attached:  map[*client.Client]bool{},
 	}
 }
 
-// termWidth returns the terminal width of stderr, or 0 when unknown.
-func termWidth() int {
-	w, _, err := term.GetSize(int(os.Stderr.Fd()))
-	if err != nil {
-		return 0
+// StartGlobal activates the processor, routes logs when the stream is owned by
+// the block, and registers the global progress callback.
+func (p *progressRenderer) StartGlobal(ctx context.Context, gc *client.GlobalClient) {
+	p.proc.Start(ctx, p.operation)
+
+	if progress.IsTTY(p.proc) || p.mode == "json" {
+		p.mu.Lock()
+		p.logWriter = gc.SwapStderr(p.proc.Writer())
+		p.mu.Unlock()
 	}
-	return w
+
+	gc.SetProgressHandler(p.handle)
 }
 
-// Start launches the spinner ticker in animated mode and adds the hooks.
-func (p *progressRenderer) Start(c *client.Client) {
-	if p.animate {
-		p.wg.Add(1)
-		go func() {
-			defer p.wg.Done()
-			ticker := time.NewTicker(120 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-p.stopCh:
-					return
-				case <-ticker.C:
-					p.mu.Lock()
-					p.spin++
-					p.draw()
-					p.mu.Unlock()
-				}
-			}
-		}()
-
-		p.logWriter = c.Global().SwapStderr(p.bypass())
+// Attach registers the lifecycle hooks on c once so its actions report into
+// this renderer.
+func (p *progressRenderer) Attach(c *client.Client) {
+	p.mu.Lock()
+	if p.attached[c] {
+		p.mu.Unlock()
+		return
 	}
-
-	c.Global().SetProgressHandler(p.handle)
+	p.attached[c] = true
+	p.mu.Unlock()
 
 	c.AddHookBefore(func(_ context.Context, action client.Action, r client.Resource, _ client.Options, herr error) error {
 		p.markStart(action, r)
@@ -133,318 +90,159 @@ func (p *progressRenderer) Start(c *client.Client) {
 	})
 }
 
-// Stop ends rendering. On success every line is marked done so the final frame
-// reads cleanly; on failure the last observed state is left in place.
-func (p *progressRenderer) Stop(c *client.Client) {
-	if p.stopped {
-		return
-	}
+// Start activates the processor on c's global client and attaches c's hooks.
+func (p *progressRenderer) Start(ctx context.Context, c *client.Client) {
+	p.StartGlobal(ctx, c.Global())
+	p.Attach(c)
+}
 
-	p.stopped = true
-	c.Global().SetProgressHandler(nil)
-
-	if p.animate {
-		if p.logWriter != nil {
-			c.Global().SwapStderr(p.logWriter)
-		}
-
-		close(p.stopCh)
-		p.wg.Wait()
-	}
-
+// StopGlobal detaches the progress handler, flushes the final frame, and
+// restores stderr routing.
+func (p *progressRenderer) StopGlobal(gc *client.GlobalClient) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	// Flush a trailing partial log line so it is not lost (bypass writer
-	// buffers until a newline arrives).
-	if len(p.logBuf) > 0 {
-		p.writeAbove(append(p.logBuf, '\n'))
-		p.logBuf = nil
-	}
-
-	for _, key := range p.order {
-		p.lines[key].done = true
-	}
-
-	if p.animate {
-		p.draw()
+	if p.stopped {
+		p.mu.Unlock()
 		return
 	}
+	p.stopped = true
+	hasError := p.hasError
+	logWriter := p.logWriter
+	p.logWriter = nil
+	p.mu.Unlock()
 
-	for _, key := range p.order {
-		p.drawPlain(p.lines[key])
+	gc.SetProgressHandler(nil)
+	p.proc.Done(!hasError)
+
+	if logWriter != nil {
+		gc.SwapStderr(logWriter)
 	}
 }
 
-// line returns the tracked line for an action/resource pair, creating it on
-// first use. Lines are keyed by action so a resource that goes through several
-// actions (e.g. restart: stop then start) gets one line per action. mu must be
-// held.
-func (p *progressRenderer) line(action client.Action, r client.Resource) *progressLine {
-	key := string(action) + "/" + r.IncusName()
-	line, ok := p.lines[key]
-	if !ok {
-		kind := string(r.Kind())
-		name := r.Name()
-
-		sz, ok := r.(interface{ Size() int64 })
-		if ok && sz.Size() > 0 {
-			kind = string(r.Kind())
-			name = fmt.Sprintf("%s (%s)", r.Name(), units.GetByteSizeString(sz.Size(), 1))
-		}
-
-		line = &progressLine{action: string(action), kind: kind, name: name, percent: -1}
-		p.lines[key] = line
-		p.order = append(p.order, key)
-	}
-	return line
+// Stop detaches the progress handler, flushes the final frame, and restores
+// stderr routing.
+func (p *progressRenderer) Stop(c *client.Client) {
+	p.StopGlobal(c.Global())
 }
 
-// handle is the client.SetProgressHandler callback.
 func (p *progressRenderer) handle(action client.Action, r client.Resource, _ client.Options, prog client.Progress) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.stopped {
+	stopped := p.stopped
+	p.mu.Unlock()
+	if stopped {
 		return
 	}
 
-	line := p.line(action, r)
-	if prog.Percent >= 0 {
-		line.percent = prog.Percent
+	ev := progress.Event{
+		ID:      resourceProgressID(r),
+		Status:  progress.Working,
+		Text:    workingText(action),
+		Details: prog.Text,
 	}
-	if prog.Text != "" {
-		line.text = prog.Text
+	if prog.Percent >= 0 {
+		ev.Percent = prog.Percent
+		ev.HasPercent = true
 	}
 
-	if p.animate {
-		p.draw()
-	} else {
-		p.drawPlain(line)
-	}
+	p.proc.On(ev)
 }
 
-// markStart creates the line for an action/resource so a spinner shows while
-// the action runs. Driven by the client's before-hook, it fires for every
-// action, including quick ones (start, stop, delete) that report no progress.
 func (p *progressRenderer) markStart(action client.Action, r client.Resource) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.stopped {
+	stopped := p.stopped
+	p.mu.Unlock()
+	if stopped {
 		return
 	}
 
-	p.line(action, r)
-
-	// Plain mode has no spinner and the fresh line carries no status text
-	// yet, so there is nothing to emit until done or error.
-	if p.animate {
-		p.draw()
-	}
+	p.proc.On(progress.Event{
+		ID:     resourceProgressID(r),
+		Status: progress.Working,
+		Text:   workingText(action),
+	})
 }
 
-// markDone records the end for an action/resource.
-// Driven by the client's after-hook.
 func (p *progressRenderer) markDone(action client.Action, r client.Resource, err error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if p.stopped {
+		p.mu.Unlock()
 		return
 	}
 
-	line := p.line(action, r)
-	line.err = err
-	line.done = true
+	ev := progress.Event{
+		ID:     resourceProgressID(r),
+		Status: progress.Done,
+		Text:   doneText(action),
+	}
 
-	if p.animate {
-		p.draw()
+	if err != nil {
+		var cErr *client.Error
+		if errors.As(err, &cErr) && cErr.Severity() <= slog.LevelWarn {
+			ev.Status = progress.Warning
+			ev.Text = "Warning"
+			ev.Details = cErr.Error()
+		} else {
+			p.hasError = true
+			ev.Status = progress.Error
+			ev.Text = "Error"
+			ev.Details = err.Error()
+		}
 	} else {
-		p.drawPlain(line)
+		sz, ok := r.(interface{ Size() int64 })
+		if ok && sz.Size() > 0 {
+			ev.Details = units.GetByteSizeString(sz.Size(), 1)
+		}
 	}
+	p.mu.Unlock()
+
+	p.proc.On(ev)
 }
 
-// draw repaints the whole block in place (animate mode, mu held).
-func (p *progressRenderer) draw() {
-	if len(p.order) == 0 {
-		return
-	}
-
-	width := p.width()
-
-	// Hide the cursor for the whole repaint so it doesn't visibly jump line
-	// to line while the block redraws; shown again before the write returns,
-	// so a hidden cursor can never survive past a single draw call.
-	var b strings.Builder
-	b.WriteString(ansiHideCursor)
-	for range p.drawn {
-		b.WriteString(ansiUp)
-	}
-	for _, key := range p.order {
-		b.WriteString("\r")
-		b.WriteString(ansiClearEnd)
-		b.WriteString(p.render(p.lines[key], width))
-		b.WriteString("\n")
-	}
-	b.WriteString(ansiShowCursor)
-	p.drawn = len(p.order)
-
-	_, _ = io.WriteString(p.out, b.String())
+func resourceProgressID(r client.Resource) string {
+	return fmt.Sprintf("%s %s", r.Kind(), r.Name())
 }
 
-// writeAbove erases the live block, writes raw bytes in its place, and
-// repaints the block below them, so interleaved output scrolls up naturally
-// (animate mode, mu held).
-func (p *progressRenderer) writeAbove(b []byte) {
-	var sb strings.Builder
-	for range p.drawn {
-		sb.WriteString(ansiUp)
-	}
-	sb.WriteString("\r")
-	sb.WriteString(ansiClearDown)
-	sb.Write(b)
-	p.drawn = 0
-
-	_, _ = io.WriteString(p.out, sb.String())
-	p.draw()
-}
-
-// drawPlain emits one line per distinct status change (non-animate mode, mu held).
-func (p *progressRenderer) drawPlain(line *progressLine) {
-	msg := line.text
-	if line.done {
-		msg = "done"
-	}
-	if line.err != nil {
-		msg = "error: " + line.err.Error()
-	}
-	if msg == "" || msg == line.lastPlain {
-		return
-	}
-	line.lastPlain = msg
-	_, _ = fmt.Fprintf(p.out, "%s %s %s: %s\n", line.action, line.kind, line.name, msg)
-}
-
-// render formats one line, truncated to width so it never wraps; a wrapped
-// line spans two terminal rows and breaks the cursor-up repositioning in
-// draw, leaving stale copies of the block behind.
-func (p *progressRenderer) render(line *progressLine, width int) string {
-	action := fmt.Sprintf("%-*s", actionWidth, truncate(line.action, actionWidth))
-	kind := fmt.Sprintf("%-*s", kindWidth, truncate(line.kind, kindWidth))
-	label := fmt.Sprintf("%-*s", labelWidth, truncate(line.name, labelWidth))
-
-	switch {
-	case line.err != nil:
-		var cError *client.Error
-		ok := errors.As(line.err, &cError)
-		if ok {
-			if cError.Severity() <= slog.LevelWarn {
-				// Colorize only when the line fits; truncating would cut the
-				// escape sequence and print garbage.
-				status := "[warn: " + cError.Error() + "]"
-				plain := action + " " + kind + " " + label + " " + status
-				if width > 0 && len(plain) > width {
-					return truncate(plain, width)
-				}
-				return action + " " + kind + " " + label + " " + p.colorize(status, colorYellow)
-			}
-		}
-
-		// Colorize only when the line fits; truncating would cut the
-		// escape sequence and print garbage.
-		status := "[error: " + line.err.Error() + "]"
-		plain := action + " " + kind + " " + label + " " + status
-		if width > 0 && len(plain) > width {
-			return truncate(plain, width)
-		}
-		return action + " " + kind + " " + label + " " + p.colorize(status, colorRed)
-	case line.done:
-		// Colorize only when the line fits; truncating would cut the
-		// escape sequence and print garbage.
-		plain := action + " " + kind + " " + label + " [done]"
-		if width > 0 && len(plain) > width {
-			return truncate(plain, width)
-		}
-		return action + " " + kind + " " + label + " " + p.colorize("[done]", colorGreen)
-	case line.percent >= 0:
-		// Native images: text carries the transfer speed, append it.
-		out := fmt.Sprintf("%s %s %s %s %3d%%", action, kind, label, bar(line.percent), line.percent)
-		if line.text != "" {
-			out += "  " + line.text
-		}
-		return fit(out, width)
+func workingText(action client.Action) string {
+	switch action {
+	case client.ActionEnsure:
+		return "Ensuring"
+	case client.ActionDelete:
+		return "Deleting"
+	case client.ActionStart:
+		return "Starting"
+	case client.ActionStop:
+		return "Stopping"
+	case client.ActionPause:
+		return "Pausing"
+	case client.ActionUnpause:
+		return "Unpausing"
+	case client.ActionBackup:
+		return "Backing up"
+	case client.ActionRestore:
+		return "Restoring"
 	default:
-		// OCI pulls: no percentage, only status text plus a spinner.
-		return fit(fmt.Sprintf("%s %s %s %s %s", action, kind, label, spinFrames[p.spin%len(spinFrames)], line.text), width)
+		return string(action)
 	}
 }
 
-// fit truncates s to the terminal width, no-op when the width is unknown.
-func fit(s string, width int) string {
-	if width > 0 && len(s) > width {
-		return truncate(s, width)
+func doneText(action client.Action) string {
+	switch action {
+	case client.ActionEnsure:
+		return "Ensured"
+	case client.ActionDelete:
+		return "Deleted"
+	case client.ActionStart:
+		return "Started"
+	case client.ActionStop:
+		return "Stopped"
+	case client.ActionPause:
+		return "Paused"
+	case client.ActionUnpause:
+		return "Unpaused"
+	case client.ActionBackup:
+		return "Backed up"
+	case client.ActionRestore:
+		return "Restored"
+	default:
+		return string(action) + " done"
 	}
-	return s
-}
-
-// bypass returns a writer that prints whole lines above the live progress
-// block. Partial lines are buffered until their newline arrives so a torn
-// write cannot split the block.
-func (p *progressRenderer) bypass() io.Writer {
-	return &bypassWriter{p: p}
-}
-
-type bypassWriter struct {
-	p *progressRenderer
-}
-
-func (w *bypassWriter) Write(b []byte) (int, error) {
-	p := w.p
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.stopped {
-		return p.out.Write(b)
-	}
-
-	p.logBuf = append(p.logBuf, b...)
-	idx := bytes.LastIndexByte(p.logBuf, '\n')
-	if idx < 0 {
-		return len(b), nil
-	}
-
-	p.writeAbove(p.logBuf[:idx+1])
-	p.logBuf = p.logBuf[idx+1:]
-	return len(b), nil
-}
-
-func (p *progressRenderer) colorize(s, color string) string {
-	if p.noColor {
-		return s
-	}
-	return color + s + colorReset
-}
-
-func bar(percent int) string {
-	if percent < 0 {
-		percent = 0
-	}
-	if percent > 100 {
-		percent = 100
-	}
-	filled := percent * barWidth / 100
-	return "[" + strings.Repeat("#", filled) + strings.Repeat("-", barWidth-filled) + "]"
-}
-
-func truncate(s string, n int) string {
-	s = strings.ReplaceAll(s, "\n", " ")
-
-	if len(s) <= n {
-		return s
-	}
-	if n <= 1 {
-		return s[:n]
-	}
-	return s[:n-1] + "~"
 }

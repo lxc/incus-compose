@@ -15,6 +15,11 @@ form.
 
 ### Added
 
+- Global `--progress <auto|tty|plain|json|quiet>` flag (and
+  `INCUS_COMPOSE_PROGRESS` env var) to control live progress output, including
+  Docker Compose compatible NDJSON (`--progress json`) and `--progress quiet`.
+  (by @jochumdev)
+
 - Shell completion for bash, zsh, fish and Powershell:
   `incus-compose completion <shell>` prints the script to source, which
   completes commands, flags and the project's service names. (by @jochumdev)
@@ -44,6 +49,13 @@ form.
   (by @tallica)
 
 ### Changed
+
+- Replaced the live progress renderer with `internal/progress` and moved
+  progress output to stderr (matching Docker Compose): TTY output now shows an
+  operation header (`[+] up 4/6`), per-resource rows transitioning across
+  actions, per-row elapsed timers, Unicode glyphs/bars with automatic pure-ASCII
+  fallback under `NO_COLOR`/`--ansi never`, and automatic plain-mode fallback
+  under `CI` and `TERM=dumb`. (by @jochumdev)
 
 - `--storage-pool detect` prefers a shared (remote) storage pool when one exists
   on a cluster instead of picking a node-local pool from the `default` profile.
