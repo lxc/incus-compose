@@ -18,6 +18,10 @@ import (
 type startArgs struct {
 	Services []string
 	WithDeps bool
+	// Scale holds the invocation's --scale overrides, so the replicas an
+	// earlier `up --scale` created are in scope and none of them is marked
+	// surplus for the ensure pass below to delete.
+	Scale    map[string]int
 	Timeout  time.Duration
 	Workers  int
 	Debug    bool
@@ -50,7 +54,7 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 		return errLogged.Wrap(err)
 	}
 
-	resources, err := p.Resources(ctx, c)
+	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale))
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)
 		return errLogged.Wrap(err)
@@ -162,6 +166,11 @@ func newStartCommand() *cli.Command {
 				Usage:   "Also start linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_START_WITH_DEPS"),
 			},
+			&cli.StringSliceFlag{
+				Name:    "scale",
+				Usage:   "Scale SERVICE to NUM instances (service=num)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			p, c, err := loadProject(ctx, cmd)
@@ -179,6 +188,7 @@ func newStartCommand() *cli.Command {
 			return start(ctx, p, c, startArgs{
 				Services: cmd.Args().Slice(),
 				WithDeps: cmd.Bool("with-deps"),
+				Scale:    parseScale(cmd.StringSlice("scale")),
 				Timeout:  cmd.Duration("timeout"),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),

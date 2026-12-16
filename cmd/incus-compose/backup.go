@@ -316,10 +316,12 @@ func newBackupCreateCommand() *cli.Command {
 			if !cmd.Bool("live") {
 				err = stop(ctx, p, c.Clone(), stopArgs{
 					Services: cmd.Args().Slice(),
+					NoDeps:   true,
 					Timeout:  2 * time.Minute,
 					Workers:  cmd.Root().Int("workers"),
 					Debug:    cmd.Root().Bool("debug"),
 					Writer:   cmd.Root().ErrWriter,
+					Reverse:  true,
 					Progress: progress,
 				})
 				if err != nil {

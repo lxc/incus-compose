@@ -16,14 +16,21 @@ import (
 // stopArgs holds the stop() options, mirroring the stop command's flags.
 type stopArgs struct {
 	Services []string
-	WithDeps bool
+	// NoDeps keeps linked services out of scope: `up` passes its --no-deps,
+	// the stop command the inverse of its opt-in --with-deps.
+	NoDeps bool
 	// Force kills outright instead of shutting down within Timeout. This is
 	// what separates `kill` from `stop`.
-	Force    bool
-	Timeout  time.Duration
+	Force   bool
+	Timeout time.Duration
+	// Scale holds the invocation's --scale overrides, so the replicas it
+	// created are in scope and none of them is marked surplus for the ensure
+	// pass below to delete.
+	Scale    map[string]int
 	Workers  int
 	Debug    bool
 	Writer   io.Writer
+	Reverse  bool
 	Progress *progressRenderer
 }
 
@@ -50,13 +57,13 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 		return errLogged.Wrap(err)
 	}
 
-	resources, err := p.Resources(ctx, c)
+	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesNoPlacement())
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)
 		return errLogged.Wrap(err)
 	}
 
-	order, err := p.ServiceOrder(true)
+	order, err := p.ServiceOrder(args.Reverse)
 	if err != nil {
 		c.LogError("Getting the service dependency order", "error", err)
 		return errLogged.Wrap(err)
@@ -64,13 +71,18 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 
 	filterArgs := filterResourcesArgs{
 		OnlyServices:     args.Services,
-		WithDependencies: args.WithDeps,
-		Reverse:          true,
+		WithDependencies: !args.NoDeps,
+		Reverse:          args.Reverse,
 		ExcludeKinds:     []client.Kind{client.KindImage, client.KindStorageVolume},
 	}
 	myResources := filterResources(p, resources, filterArgs)
 
-	stack := client.NewStack(c, client.StackSortDescending(), client.StackWorkers(args.Workers))
+	var stack *client.Stack
+	if args.Reverse {
+		stack = client.NewStack(c, client.StackSortDescending(), client.StackWorkers(args.Workers))
+	} else {
+		stack = client.NewStack(c, client.StackWorkers(args.Workers))
+	}
 	stack.AddOrdered(order, myResources)
 
 	var errs error
@@ -82,8 +94,6 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 		errs = errors.Join(errs, err)
 	}
 
-	// Without --with-deps the linked services are not in scope; skip the
-	// healthd interaction that targets out-of-scope dependencies.
 	// An explicit zero would override the client's own default with a context
 	// that is already expired, so leave the option off instead.
 	stopOpts := []client.Option{}
@@ -93,11 +103,6 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 
 	if args.Force {
 		stopOpts = append(stopOpts, client.OptionForce())
-	}
-
-	_, _, err = healthdResolve(p, c)
-	if err != nil || (!args.WithDeps && len(args.Services) > 0) {
-		stopOpts = append(stopOpts, client.OptionNoHealthd())
 	}
 
 	filter := func(r client.Resource) bool { return r.IsEnsured() }
@@ -153,6 +158,11 @@ func newStopCommand(name, usage string) *cli.Command {
 				Usage:   "Also " + name + " linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_STOP_WITH_DEPS"),
 			},
+			&cli.StringSliceFlag{
+				Name:    "scale",
+				Usage:   "Scale SERVICE to NUM instances (service=num)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			p, c, err := loadProject(ctx, cmd)
@@ -175,11 +185,13 @@ func newStopCommand(name, usage string) *cli.Command {
 
 			args := stopArgs{
 				Services: cmd.Args().Slice(),
-				WithDeps: cmd.Bool("with-deps"),
+				NoDeps:   !cmd.Bool("with-deps"),
 				Force:    kill,
+				Scale:    parseScale(cmd.StringSlice("scale")),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
 				Writer:   cmd.Root().ErrWriter,
+				Reverse:  true,
 			}
 
 			if !kill {

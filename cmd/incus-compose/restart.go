@@ -27,6 +27,11 @@ func newRestartCommand() *cli.Command {
 				Usage:   "Also restart linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_RESTART_WITH_DEPS"),
 			},
+			&cli.StringSliceFlag{
+				Name:    "scale",
+				Usage:   "Scale SERVICE to NUM instances (service=num)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			p, c, err := loadProject(ctx, cmd)
@@ -58,11 +63,13 @@ func newRestartCommand() *cli.Command {
 			// Each phase registers its own DNSWatcher.
 			errStop := stop(ctx, p, c.Clone(), stopArgs{
 				Services: services,
-				WithDeps: withDeps,
+				NoDeps:   !withDeps,
 				Timeout:  timeout,
 				Workers:  workers,
 				Debug:    debug,
 				Writer:   writer,
+				Reverse:  true,
+				Scale:    parseScale(cmd.StringSlice("scale")),
 				Progress: progress,
 			})
 
@@ -73,6 +80,7 @@ func newRestartCommand() *cli.Command {
 				Workers:  workers,
 				Debug:    debug,
 				Writer:   writer,
+				Scale:    parseScale(cmd.StringSlice("scale")),
 				Progress: progress,
 			})
 
