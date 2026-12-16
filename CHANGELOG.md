@@ -53,6 +53,10 @@ form.
   [Up and Down](https://incus-compose.org/cli-reference/up-and-down#image-override).
   (by @tallica)
 
+- `start`, `stop`, `restart` and `kill`take`--scale service=num`, so a project
+  scaled up with `up --scale` starts and stops every replica instead of the
+  extra ones being reconciled away as surplus. (by @jochumdev)
+
 ### Changed
 
 - Replaced the live progress renderer with `internal/progress` and moved
@@ -195,6 +199,11 @@ form.
 - `build` and `up --build` use a `Containerfile` when the build context has no
   `Dockerfile`, as podman does, instead of failing; a `Dockerfile` still wins
   when both exist. (by @tallica, #293)
+
+- Ctrl-C on an attached `up` stops the services instead of deleting instances,
+  volumes and networks, and keeps the run's `--no-deps` and `--scale` scope, so
+  the replicas it created are stopped rather than deleted as surplus. (by
+  @jagadabi-tarun-meesho, #296)
 
 ## [v1.4.2] - 2026-11-22
 

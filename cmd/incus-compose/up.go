@@ -554,13 +554,16 @@ func newUpCommand() *cli.Command {
 
 			// The interrupt that ended the log stream should stop the
 			// services but preserve instances, volumes and networks,
-			// matching the behaviour of `docker compose up` on Ctrl-C.
+			// matching the behavior of `docker compose up` on Ctrl-C.
 			return stop(ctx, p, rc, stopArgs{
 				Timeout:  cmd.Duration("timeout"),
+				NoDeps:   cmd.Bool("no-deps"),
 				Services: cmd.Args().Slice(),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
+				Scale:    scale,
 				Writer:   cmd.Root().ErrWriter,
+				Reverse:  true,
 			})
 		},
 	}
