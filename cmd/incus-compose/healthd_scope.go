@@ -45,9 +45,17 @@ func healthdClient(p *project.Project, c *client.Client) (*client.Client, string
 		return c, scope, nil
 	}
 
-	hc, err := c.Global().EnsureProject(c.Global().GlobalProject())
+	// The shared daemon's project is recorded on the watched project, and is
+	// not always the default global one: a healthd.network in another project
+	// moves it there.
+	daemonProject := projectConfig[shared.HealthProjectKey]
+	if daemonProject == "" {
+		daemonProject = c.Global().GlobalProject()
+	}
+
+	hc, err := c.Global().EnsureProject(daemonProject)
 	if err != nil {
-		return nil, "", fmt.Errorf("getting the %s project: %w", c.Global().GlobalProject(), err)
+		return nil, "", fmt.Errorf("getting the %s project: %w", daemonProject, err)
 	}
 
 	return hc, scope, nil
