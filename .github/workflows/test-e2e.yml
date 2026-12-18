@@ -8,7 +8,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The self-hosted runners share the ict-* remotes, so only one run at a time.
+# Each target has its own garm runner (labels: incus + stable/custom/lts/daily),
+# so only one run at a time per runner.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
@@ -19,6 +20,7 @@ env:
   REPORTS_DIR: reports
   PROJECT_ROOT: ${{ github.workspace }}
   INCUS_COMPOSE_NETWORK_UPLINK: "incusbr0"
+  TEST_PROCS: ${{ vars.TEST_PROCS || '8' }}
 
 jobs:
   test-e2e:
@@ -27,20 +29,18 @@ jobs:
       matrix:
         include:
           - name: stable
-            remote: ict-stable
           - name: custom
-            remote: ict-custom
           - name: lts
-            remote: ict-lts
           - name: daily
-            remote: ict-daily
-    runs-on: [self-hosted, incus-compose, default]
+    runs-on:
+      - incus
+      - ${{ matrix.name }}
     timeout-minutes: 120
     permissions:
       contents: read
       checks: write # publish JUnit results as a check run
     env:
-      INCUS_REMOTE: ${{ matrix.remote }}
+      INCUS_REMOTE: local-https
       INCUS_COMPOSE_IMAGE_CACHE: incus-compose-tests-cache
       NO_COLOR: 1
       INCUS_COMPOSE_TEST_E2E: 1
@@ -54,23 +54,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
-
       - name: Incus version
         run: |
           incus version
-
-      - name: Cleanup
-        run: |
-          just purge-projects || true
-          just purge-networks || true
-          echo yes | incus project rm -f incus-compose || true
-          echo yes | incus project rm -f incus-compose-cache || true
-          echo yes | incus project rm -f incus-compose-tests-cache || true
 
       - name: Set version
         run: |
@@ -106,12 +92,6 @@ jobs:
                -cover -covermode=atomic -coverpkg ./... -v \
                -args -test.gocoverdir="$INCUS_COMPOSE_TEST_COVERDIR" 2>&1
 
-      - name: Post-test cleanup
-        if: always()
-        run: |
-          just purge-projects || true
-          just purge-networks || true
-
       - name: Publish test results
         if: always()
         uses: dorny/test-reporter@v3
@@ -143,26 +123,28 @@ jobs:
         include:
           - name: Hugo
             args: "-run TestExample/hugo"
-            remote: ict-stable
+            target: stable
           - name: Leafwiki
             args: "-run TestExample/leafwiki"
-            remote: ict-custom
+            target: custom
           - name: Immich
             args: "-run TestExample/immich -timeout 20m"
-            remote: ict-daily
+            target: daily
           # - name: ManyDependencies
           #   args: "-run TestExample/many-dependencies"
-          #   remote: ict-daily
+          #   target: daily
           - name: WikiJS
             args: "-run TestExample/wikijs"
-            remote: ict-lts
-    runs-on: [self-hosted, incus-compose]
+            target: lts
+    runs-on:
+      - incus
+      - ${{ matrix.target }}
     timeout-minutes: 60
     permissions:
       contents: read
       checks: write # publish JUnit results as a check run
     env:
-      INCUS_REMOTE: ${{ matrix.remote }}
+      INCUS_REMOTE: local-https
       INCUS_COMPOSE_IMAGE_CACHE: incus-compose-tests-cache
       NO_COLOR: 1
       INCUS_COMPOSE_TEST_EXAMPLES: 1
@@ -171,20 +153,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
-
       - name: Incus version
         run: |
           incus version
-
-      - name: Cleanup
-        run: |
-          just purge-projects || true
-          just purge-networks || true
 
       - name: Set version
         run: |
@@ -216,12 +187,6 @@ jobs:
             -- -ldflags="-X github.com/lxc/incus-compose/cmd/incus-compose/version.Version=v${VERSION#v} -X github.com/lxc/incus-compose/internal/testlib.version=v${VERSION#v}" \
                -count=1 -parallel "$TEST_PROCS" -timeout 20m \
                ${{ matrix.args }} 2>&1
-
-      - name: Post-test cleanup
-        if: always()
-        run: |
-          just purge-projects || true
-          just purge-networks || true
 
       - name: Publish test results
         if: always()

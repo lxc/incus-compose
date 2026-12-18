@@ -415,6 +415,46 @@ func newUpCommand() *cli.Command {
 				maps.Copy(p.InstanceMarks, dnsConfigs)
 			}
 
+			// Sidecar images carry a HEALTHCHECK on /ready, but with --no-healthd
+			// nothing executes it, so up waits for readiness itself. Every sidecar
+			// brought up above is checked through the same wait.
+			if usesHealthd && !p.ClientConfig.Healthd.External {
+				hc, _, herr := healthdClient(p, c)
+				if herr != nil {
+					c.LogError("Finding healthd", "error", herr)
+					return errLogged.Wrap(herr)
+				}
+				if hc != c {
+					if herr = hc.Open(); herr != nil {
+						c.LogError("Opening the healthd project", "error", herr)
+						return errLogged.Wrap(herr)
+					}
+					defer hc.WarnError(hc.Done, "Failure during Client.Done()")
+				}
+				name, herr := hc.FindHealthd()
+				if herr != nil {
+					c.LogError("Finding healthd", "error", herr)
+					return errLogged.Wrap(herr)
+				}
+				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, hc.IncusProject(), 9153)
+				if err != nil {
+					c.LogError("Waiting for healthd to be ready", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+			if usesDNS {
+				name, proj, derr := findDNS(ctx, c)
+				if derr != nil {
+					c.LogError("Finding the dns daemon", "error", derr)
+					return errLogged.Wrap(derr)
+				}
+				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, proj, 9153)
+				if err != nil {
+					c.LogError("Waiting for the dns daemon to be ready", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
 			resources, err := p.Resources(ctx, c, project.ResourcesScale(scale))
 			if err != nil {
 				c.LogError("Getting project resources in reCreate", "error", err)

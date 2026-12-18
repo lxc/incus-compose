@@ -487,6 +487,32 @@ func fetchSidecarStatus(ctx context.Context, instanceName, project string, httpP
 	return status, metricsBody
 }
 
+// waitSidecarReady polls a sidecar's /ready via port-forward until it latches
+// or the timeout passes. Sidecar images carry a HEALTHCHECK on /ready, but
+// with --no-healthd nothing executes it, so up waits itself; any sidecar -
+// ic-healthd, ic-dns, a future one - is waited on through this one function.
+func waitSidecarReady(ctx context.Context, timeout time.Duration, name, project string, port int) error {
+	deadline := time.Now().Add(timeout)
+
+	for {
+		status, _ := fetchSidecarStatus(ctx, name, project, port, false)
+		if status == "ready" {
+			return nil
+		}
+
+		if time.Now().After(deadline) {
+			return fmt.Errorf("sidecar %s/%s not ready after %s (last status %q)",
+				project, name, timeout, status)
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
 // renderSidecarStatus renders sidecar status in text or json format to w.
 func renderSidecarStatus(w io.Writer, format, status, ipv4, ipv6, metricsBody string) error {
 	switch format {

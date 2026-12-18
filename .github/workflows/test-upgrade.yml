@@ -28,33 +28,23 @@ env:
 
 jobs:
   test-upgrade:
-    runs-on: [self-hosted, incus-compose, default]
+    runs-on: [incus, "${{ inputs.remote || 'ict-daily' }}"]
     timeout-minutes: 60
     permissions:
       contents: read
     env:
-      INCUS_REMOTE: ${{ inputs.remote || 'ict-daily' }}
+      INCUS_REMOTE: local-https
       INCUS_COMPOSE_IMAGE_CACHE: incus-compose-tests-cache
+      TEST_PROCS: 8
       NO_COLOR: 1
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
-
       - name: Incus version
         run: |
           incus version
-
-      - name: Cleanup
-        run: |
-          just purge-projects || true
-          just purge-networks || true
 
       - name: Set version
         run: |
@@ -66,9 +56,3 @@ jobs:
       - name: Run upgrade test
         run: |
           ./scripts/test-upgrade.sh "${{ inputs.fixture || 'test/fixtures/two-services' }}"
-
-      - name: Post-test cleanup
-        if: always()
-        run: |
-          just purge-projects || true
-          just purge-networks || true
