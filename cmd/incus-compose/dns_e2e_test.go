@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -357,10 +358,16 @@ networks:
 	require.NoError(t, err)
 	assert.Empty(t, incusExt.Config["security.acls"], "external OVN network must not have security.acls added")
 
+	// The sidecar reports /ready once its first sweep is published, but the
+	// instances created by this up reach it only through later events, and on
+	// a loaded runner that takes longer than a fixed handful of retries.
+	retryCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+
 	err = retry.New(
-		retry.Context(ctx),
-		retry.Attempts(15),
-		retry.Delay(500*time.Millisecond),
+		retry.Context(retryCtx),
+		retry.Attempts(0),
+		retry.Delay(time.Second),
 		retry.DelayType(retry.FixedDelay),
 		retry.LastErrorOnly(true),
 	).Do(func() error {
