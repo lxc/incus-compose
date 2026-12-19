@@ -545,6 +545,14 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.Config.External {
+		// External volumes are not managed: skip silently, no delete progress.
+		r.clearState()
+
+		r.client.resources.Remove(r)
+		return nil
+	}
+
 	if !r.IsEnsured() {
 		r.clearState()
 
@@ -573,13 +581,6 @@ func (r *StorageVolume) Delete(ctx context.Context, opts ...Option) error {
 
 		r.client.resources.Remove(r)
 		return err
-	}
-
-	if r.Config.External {
-		r.clearState()
-
-		r.client.resources.Remove(r)
-		return r.client.hookAfter(ctx, ActionDelete, r, options, nil)
 	}
 
 	conn, err := r.client.Connection()

@@ -408,7 +408,7 @@ func TestDownCommandDNSFlags(t *testing.T) {
 	assert.True(t, hasNoDNS, "down command should have --no-dns flag")
 }
 
-func TestDNSInstanceMarksWithZone(t *testing.T) {
+func TestDNSInstanceDefaultsWithZone(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -423,7 +423,7 @@ services:
 	p, err := project.New().Load(t.Context(), project.LoadFiles([]string{filepath.Join(dir, "compose.yaml")}))
 	require.NoError(t, err)
 
-	p.InstanceMarks = map[string]string{
+	p.InstanceDefaults = map[string]string{
 		"oci.dns.nameservers": "10.0.0.53",
 		"oci.dns.search":      "shop.incus",
 	}

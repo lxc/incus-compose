@@ -449,7 +449,7 @@ func TestInstanceConfig(t *testing.T) {
 		},
 	}
 
-	config, err := instanceConfig(c, service, "", nil)
+	config, err := instanceConfig(c, service, "", nil, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, "bar", config["environment.FOO"])
@@ -538,7 +538,7 @@ func TestInstanceConfigHealthCheckDisable(t *testing.T) {
 				WorkloadSpec: types.WorkloadSpec{
 					HealthCheck: tt.check,
 				},
-			}, "", nil)
+			}, "", nil, nil)
 			require.NoError(t, err)
 
 			if tt.enabled == "" {
@@ -722,7 +722,7 @@ func TestInstanceConfigResourceLimits(t *testing.T) {
 				service.Extensions = types.Extensions{"x-incus": tt.xIncus}
 			}
 
-			config, err := instanceConfig(c, service, "test", nil)
+			config, err := instanceConfig(c, service, "test", nil, nil)
 			require.NoError(t, err)
 
 			for key, value := range tt.want {
@@ -753,7 +753,7 @@ func TestInstanceConfigSysctls(t *testing.T) {
 		},
 	}
 
-	config, err := instanceConfig(c, service, "test", nil)
+	config, err := instanceConfig(c, service, "test", nil, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, "1", config["linux.sysctl.net.ipv4.conf.all.src_valid_mark"])
@@ -769,7 +769,7 @@ func TestInstanceConfigMinimal(t *testing.T) {
 	c, err := gc.EnsureProject("default")
 	require.NoError(t, err)
 
-	config, err := instanceConfig(c, types.ServiceConfig{Name: "web"}, "project1", nil)
+	config, err := instanceConfig(c, types.ServiceConfig{Name: "web"}, "project1", nil, nil)
 	require.NoError(t, err)
 	// Only the default restart policy is applied.
 	assert.Equal(t, map[string]string{
@@ -791,13 +791,137 @@ func TestInstanceConfigXIncusOverrides(t *testing.T) {
 	proj, err := New().Load(t.Context(), LoadWorkingDir(fixturePath("with-incus-options")))
 	require.NoError(t, err)
 
-	config, err := instanceConfig(c, proj.Services["web"], "", nil)
+	config, err := instanceConfig(c, proj.Services["web"], "", nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "1024MB", config["limits.memory"])
 	assert.Equal(t, "2", config["limits.cpu"])
 	assert.Equal(t, "false", config["security.nesting"])
 	// x-incus wins over the compose `dns:` field for the same Incus key.
 	assert.Equal(t, "9.9.9.9", config["oci.dns.nameservers"])
+}
+
+func TestInstanceConfigDefaultsPrecedence(t *testing.T) {
+	t.Parallel()
+
+	// Offline: defaults and marks are applied unconditionally, without the
+	// Incus72Extension gate that only covers service.DNS/dns_search.
+	c := client.NewOfflineClient(t.Context(), "test")
+
+	defaults := map[string]string{
+		"oci.dns.nameservers": "10.0.0.53",
+		"oci.dns.search":      "project.incus",
+	}
+
+	t.Run("defaults applied when service has no dns", func(t *testing.T) {
+		t.Parallel()
+		config, err := instanceConfig(c, types.ServiceConfig{Name: "web"}, "test", defaults, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "10.0.0.53", config["oci.dns.nameservers"])
+		assert.Equal(t, "project.incus", config["oci.dns.search"])
+	})
+
+	t.Run("marks override defaults", func(t *testing.T) {
+		t.Parallel()
+		marks := map[string]string{
+			"oci.dns.nameservers": "1.2.3.4",
+		}
+		config, err := instanceConfig(c, types.ServiceConfig{Name: "web"}, "test", defaults, marks)
+		require.NoError(t, err)
+		assert.Equal(t, "1.2.3.4", config["oci.dns.nameservers"])
+		assert.Equal(t, "project.incus", config["oci.dns.search"])
+	})
+}
+
+func TestInstanceConfigDNSDisabled(t *testing.T) {
+	t.Parallel()
+
+	// Offline: the dns.disabled opt-out deletes keys regardless of extensions.
+	c := client.NewOfflineClient(t.Context(), "test")
+
+	defaults := map[string]string{
+		"oci.dns.nameservers": "10.0.0.53",
+		"oci.dns.search":      "project.incus",
+	}
+
+	t.Run("x-incus-compose dns disabled clears defaults", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{
+			Name: "web",
+			Extensions: types.Extensions{
+				"x-incus-compose": map[string]any{
+					"dns": map[string]any{
+						"disabled": true,
+					},
+				},
+			},
+		}
+		config, err := instanceConfig(c, service, "test", defaults, nil)
+		require.NoError(t, err)
+		assert.NotContains(t, config, "oci.dns.nameservers")
+		assert.NotContains(t, config, "oci.dns.search")
+	})
+}
+
+func TestInstanceConfigDNSPrecedenceWithExtension(t *testing.T) {
+	t.Parallel()
+	testlib.SkipLocal(t)
+
+	gc, err := client.NewTestClient(t.Context())
+	require.NoError(t, err)
+	c, err := gc.EnsureProject("default")
+	require.NoError(t, err)
+
+	if !c.Global().HasExtension(shared.Incus72Extension) {
+		t.Skip("DNS tests require at least incus 7.2 or 7.0.1 LTS")
+	}
+
+	defaults := map[string]string{
+		"oci.dns.nameservers": "10.0.0.53",
+		"oci.dns.search":      "project.incus",
+	}
+
+	t.Run("service dns overrides defaults nameservers and suppresses default search", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{
+			Name: "web",
+			ContainerSpec: types.ContainerSpec{
+				DNS: types.StringList{"9.9.9.9"},
+			},
+		}
+		config, err := instanceConfig(c, service, "test", defaults, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "9.9.9.9", config["oci.dns.nameservers"])
+		assert.NotContains(t, config, "oci.dns.search")
+	})
+
+	t.Run("service dns_search overrides defaults search", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{
+			Name: "web",
+			ContainerSpec: types.ContainerSpec{
+				DNSSearch: types.StringList{"example.com"},
+			},
+		}
+		config, err := instanceConfig(c, service, "test", defaults, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "10.0.0.53", config["oci.dns.nameservers"])
+		assert.Equal(t, "example.com", config["oci.dns.search"])
+	})
+
+	t.Run("service dns and dns_search both override defaults", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{
+			Name: "web",
+			ContainerSpec: types.ContainerSpec{
+				DNS:       types.StringList{"9.9.9.9"},
+				DNSSearch: types.StringList{"example.com"},
+			},
+		}
+		config, err := instanceConfig(c, service, "test", defaults, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "9.9.9.9", config["oci.dns.nameservers"])
+		assert.Equal(t, "example.com", config["oci.dns.search"])
+	})
 }
 
 func TestInstanceDependencyWaits(t *testing.T) {

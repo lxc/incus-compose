@@ -226,6 +226,13 @@ func newUpCommand() *cli.Command {
 			// its own hooks (DNSWatcher).
 			rc := c.Clone()
 
+			// Cloned here, before progress and the DNS watcher attach to c:
+			// Clone copies hooks, and pull attaches the progress renderer
+			// itself, so cloning later would report every pull action twice.
+			// Its resource cache stays separate, so the instances pull builds
+			// before DNS defaults are set do not shadow the ensure's.
+			pullC := c.Clone()
+
 			// We start all resources, just ignore that warning but let progress know them (so add before - LIFO - progress runs before).
 			c.IgnoreError(client.ActionStart, client.ErrRunning)
 			c.IgnoreError(client.ActionStop, client.ErrNotRunning)
@@ -289,7 +296,7 @@ func newUpCommand() *cli.Command {
 
 			// The ensure below carries no pull mode, so this is where --pull
 			// lands. Built images stay with builtServices, healthd with healthdUp.
-			err = pull(ctx, p, c, pullArgs{
+			err = pull(ctx, p, pullC, pullArgs{
 				Services:        cmd.Args().Slice(),
 				WithDeps:        !cmd.Bool("no-deps"),
 				IgnoreBuildable: true,
@@ -417,10 +424,10 @@ func newUpCommand() *cli.Command {
 					"oci.dns.search":      strings.TrimSuffix(zone, "."),
 				}
 
-				if p.InstanceMarks == nil {
-					p.InstanceMarks = map[string]string{}
+				if p.InstanceDefaults == nil {
+					p.InstanceDefaults = map[string]string{}
 				}
-				maps.Copy(p.InstanceMarks, dnsConfigs)
+				maps.Copy(p.InstanceDefaults, dnsConfigs)
 			}
 
 			// Sidecar images carry a HEALTHCHECK on /ready, but with --no-healthd
@@ -539,7 +546,7 @@ func newUpCommand() *cli.Command {
 					Timeout:      cmd.Duration("timeout"),
 					StartUpdated: !cmd.Bool("no-start"),
 					StartOptions: startOptions,
-					DNSConfigs:   dnsConfigs,
+					BackfillDNS:  len(dnsConfigs) > 0,
 					Pull:         pullMode,
 				})
 				if err != nil {
@@ -552,7 +559,7 @@ func newUpCommand() *cli.Command {
 					for _, r := range res {
 						inst, ok := r.(*client.Instance)
 						if ok && inst.IsEnsured() {
-							err = inst.AddConfigs(ctx, dnsConfigs)
+							err = backfillDNSConfigs(ctx, inst)
 							if err != nil {
 								c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
 								return errLogged.Wrap(err)
@@ -724,7 +731,7 @@ type recreateStaleArgs struct {
 	Timeout      time.Duration
 	StartUpdated bool
 	StartOptions []client.Option
-	DNSConfigs   map[string]string
+	BackfillDNS  bool
 	Pull         client.PullMode
 }
 
@@ -918,11 +925,11 @@ func recreateStaleInstances(ctx context.Context, p *project.Project, c *client.C
 		}
 
 		if batch.startInBatch && args.StartUpdated {
-			if len(args.DNSConfigs) > 0 {
+			if args.BackfillDNS {
 				for _, r := range myResources[batch.service] {
 					inst, ok := r.(*client.Instance)
 					if ok && batchNames[inst.IncusName()] && inst.IsEnsured() {
-						err = inst.AddConfigs(ctx, args.DNSConfigs)
+						err = backfillDNSConfigs(ctx, inst)
 						if err != nil {
 							c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
 							return nil, nil, errLogged.Wrap(err)
