@@ -8,7 +8,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v4"
@@ -46,13 +45,10 @@ func newBackupVerifyCommand() *cli.Command {
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "format",
-				Usage: "Format the output. Values: [table | yaml | json]",
+				Usage: "Format the output. Values: [table | compact | yaml | json]",
 				Value: "table",
 				Action: func(ctx context.Context, cmd *cli.Command, v string) error {
-					if !slices.Contains([]string{"table", "yaml", "json"}, v) {
-						return fmt.Errorf("invalid format: %s (must be table, yaml or json)", v)
-					}
-					return nil
+					return validateListFormat(v, "table", "compact", "yaml", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_BACKUP_VERIFY_FORMAT"),
 			},
@@ -128,7 +124,7 @@ func newBackupVerifyCommand() *cli.Command {
 				return strings.Compare(a.Volume, b.Volume)
 			})
 
-			err = printBackupVerify(cmd.Root().Writer, cmd.String("format"), m, results)
+			err = printBackupVerify(cmd.Root().Writer, cmd.String("format"), m, results, noColor(ctx))
 			if err != nil {
 				return err
 			}
@@ -204,25 +200,18 @@ func projectVolumeNames(ctx context.Context, p *project.Project, c *client.Clien
 }
 
 // printBackupVerify renders the verdicts in the requested format.
-func printBackupVerify(w io.Writer, format string, m backupManifest, results []backupVerifyResult) error {
+func printBackupVerify(w io.Writer, format string, m backupManifest, results []backupVerifyResult, noColor bool) error {
 	report := backupVerifyReport{Timestamp: m.Timestamp, Volumes: results}
 
-	switch format {
-	case "table":
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		_, err := fmt.Fprintln(tw, "VOLUME\tSTATUS")
-		if err != nil {
-			return err
-		}
-
+	switch strings.SplitN(format, ",", 2)[0] {
+	case "table", "compact":
+		header := []string{"VOLUME", "STATUS"}
+		data := make([][]string, 0, len(results))
 		for _, r := range results {
-			_, err := fmt.Fprintf(tw, "%s\t%s\n", r.Volume, r.Status)
-			if err != nil {
-				return err
-			}
+			data = append(data, []string{r.Volume, r.Status})
 		}
 
-		return tw.Flush()
+		return renderTable(w, format, header, data, noColor)
 	case "json":
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")

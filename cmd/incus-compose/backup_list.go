@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"text/tabwriter"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lxc/incus/v7/shared/units"
@@ -24,13 +25,10 @@ func newBackupListCommand() *cli.Command {
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "format",
-				Usage: "Format the output. Values: [table | yaml | json]",
+				Usage: "Format the output. Values: [table | compact | yaml | json]",
 				Value: "table",
 				Action: func(ctx context.Context, cmd *cli.Command, v string) error {
-					if !slices.Contains([]string{"table", "yaml", "json"}, v) {
-						return fmt.Errorf("invalid format: %s (must be table, yaml or json)", v)
-					}
-					return nil
+					return validateListFormat(v, "table", "compact", "yaml", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_BACKUP_LIST_FORMAT"),
 			},
@@ -46,7 +44,7 @@ func newBackupListCommand() *cli.Command {
 
 			bc, err := c.Global().EnsureProject(c.Project() + backupProjectSuffix)
 			if errors.Is(err, client.ErrNotFound) {
-				return printBackupList(cmd.Root().Writer, cmd.String("format"), nil, backupConfig)
+				return printBackupList(cmd.Root().Writer, cmd.String("format"), nil, backupConfig, noColor(ctx))
 			}
 			if err != nil {
 				c.LogError("Getting the backup project", "error", err)
@@ -74,7 +72,7 @@ func newBackupListCommand() *cli.Command {
 				}
 			}
 
-			return printBackupList(cmd.Root().Writer, cmd.String("format"), manifests, backupConfig)
+			return printBackupList(cmd.Root().Writer, cmd.String("format"), manifests, backupConfig, noColor(ctx))
 		},
 	}
 }
@@ -115,15 +113,11 @@ func sortBackupList(manifests []backupManifest) {
 // printBackupList renders the manifests in the requested format. nil means
 // there are no backups, which renders like incus list: a bare table header
 // or an empty list.
-func printBackupList(w io.Writer, format string, manifests []backupManifest, cfg client.BackupConfig) error {
-	switch format {
-	case "table":
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		_, err := fmt.Fprintln(tw, "TIMESTAMP\tNAME\tVOLUMES\tPOOL\tSIZE")
-		if err != nil {
-			return err
-		}
-
+func printBackupList(w io.Writer, format string, manifests []backupManifest, cfg client.BackupConfig, noColor bool) error {
+	switch strings.SplitN(format, ",", 2)[0] {
+	case "table", "compact":
+		header := []string{"TIMESTAMP", "NAME", "VOLUMES", "POOL", "SIZE"}
+		data := make([][]string, 0, len(manifests))
 		for _, m := range manifests {
 			pool := cfg.Pool
 			if len(m.Volumes) > 0 && m.Volumes[0].Backup.Pool != "" {
@@ -136,13 +130,10 @@ func printBackupList(w io.Writer, format string, manifests []backupManifest, cfg
 				name = "---"
 			}
 
-			_, err := fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", m.Timestamp, name, len(m.Volumes), pool, units.GetByteSizeString(m.Size, 1))
-			if err != nil {
-				return err
-			}
+			data = append(data, []string{m.Timestamp, name, strconv.Itoa(len(m.Volumes)), pool, units.GetByteSizeString(m.Size, 1)})
 		}
 
-		return tw.Flush()
+		return renderTable(w, format, header, data, noColor)
 	case "json":
 		if manifests == nil {
 			manifests = []backupManifest{}

@@ -261,35 +261,50 @@ func TestWriteLsOutput(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
-		err := writeLsOutput(&buf, entries, "table", false)
+		err := writeLsOutput(&buf, entries, "table", false, true)
+		require.NoError(t, err)
+
+		out := buf.String()
+		assert.Contains(t, out, "NAME")
+		assert.Contains(t, out, "STATUS")
+		assert.Contains(t, out, "CONFIG FILES")
+		assert.Contains(t, out, "alpha")
+		assert.Contains(t, out, "running(2)")
+		assert.Contains(t, out, "beta")
+		assert.Contains(t, out, "exited(1)")
+	})
+
+	t.Run("compact format draws no frame", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+		err := writeLsOutput(&buf, entries, "compact", false, true)
+		require.NoError(t, err)
+
+		assert.NotContains(t, buf.String(), "+")
+		assert.Contains(t, buf.String(), "alpha")
+		assert.Contains(t, buf.String(), "beta")
+	})
+
+	t.Run("table format empty prints the header frame only", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+		err := writeLsOutput(&buf, []lsEntry{}, "table", false, true)
 		require.NoError(t, err)
 
 		lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 		require.Len(t, lines, 3)
-		assert.Equal(t, []string{"NAME", "STATUS", "CONFIG", "FILES"}, strings.Fields(lines[0]))
-		assert.Equal(t, []string{"alpha", "running(2)"}, strings.Fields(lines[1]))
-		assert.Equal(t, []string{"beta", "exited(1)"}, strings.Fields(lines[2]))
-	})
-
-	t.Run("table format empty prints header only", func(t *testing.T) {
-		t.Parallel()
-
-		var buf bytes.Buffer
-		err := writeLsOutput(&buf, []lsEntry{}, "table", false)
-		require.NoError(t, err)
-
-		lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
-		require.Len(t, lines, 1)
-		assert.Contains(t, lines[0], "NAME")
-		assert.Contains(t, lines[0], "STATUS")
-		assert.Contains(t, lines[0], "CONFIG FILES")
+		assert.Contains(t, lines[1], "NAME")
+		assert.Contains(t, lines[1], "STATUS")
+		assert.Contains(t, lines[1], "CONFIG FILES")
 	})
 
 	t.Run("json format matches docker compose keys", func(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
-		err := writeLsOutput(&buf, entries, "json", false)
+		err := writeLsOutput(&buf, entries, "json", false, false)
 		require.NoError(t, err)
 
 		var raw []map[string]any
@@ -312,7 +327,7 @@ func TestWriteLsOutput(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
-		err := writeLsOutput(&buf, nil, "json", false)
+		err := writeLsOutput(&buf, nil, "json", false, false)
 		require.NoError(t, err)
 		assert.Equal(t, "[]\n", buf.String())
 	})
@@ -321,7 +336,7 @@ func TestWriteLsOutput(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
-		err := writeLsOutput(&buf, entries, "json", true)
+		err := writeLsOutput(&buf, entries, "json", true, false)
 		require.NoError(t, err)
 		assert.Equal(t, "alpha\nbeta\n", buf.String())
 	})
@@ -330,7 +345,7 @@ func TestWriteLsOutput(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
-		err := writeLsOutput(&buf, entries, "yaml", false)
+		err := writeLsOutput(&buf, entries, "yaml", false, false)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid format")
 	})
@@ -347,7 +362,7 @@ func TestLsCommandFlags(t *testing.T) {
 		{
 			name:    "invalid format",
 			args:    []string{"ls", "--format", "yaml"},
-			wantErr: "invalid format: yaml",
+			wantErr: `invalid value "yaml" for flag "--format"`,
 		},
 		{
 			name:    "malformed filter",
@@ -461,13 +476,11 @@ func TestLsCommand(t *testing.T) {
 		out, err := runLsSubprocess(ctx, t, emptyDir, "ls", "--filter", "name=^"+pnRun+"$")
 		require.NoError(t, err)
 
-		lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-		require.Len(t, lines, 2)
-		assert.Contains(t, lines[0], "NAME")
-		assert.Contains(t, lines[0], "STATUS")
-		assert.Contains(t, lines[0], "CONFIG FILES")
-		assert.Contains(t, lines[1], pnRun)
-		assert.Contains(t, lines[1], "running(2)")
+		assert.Contains(t, out, "NAME")
+		assert.Contains(t, out, "STATUS")
+		assert.Contains(t, out, "CONFIG FILES")
+		assert.Contains(t, out, pnRun)
+		assert.Contains(t, out, "running(2)")
 	})
 
 	t.Run("global project is excluded", func(t *testing.T) {

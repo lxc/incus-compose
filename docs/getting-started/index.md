@@ -443,13 +443,18 @@ Incus gives each container a real IP on your network:
 
 ```bash
 $ incus-compose list
-KIND      NAME                    INCUSNAME                       IMAGE                           STATUS   ADDRESSES
-image     docker.io/nginx:alpine  docker.io/library/nginx:alpine                                  Exists
-network   default                 ic-ynmt73wxwq                                                   Exists
-instance  web-1                   web-1                           docker.io/library/nginx:alpine  Running  10.149.206.30
++----------+---------+---------------+--------------------------+---------+---------+--------------+
+|   KIND   |  NAME   |  INCUS_NAME   |          IMAGE           | STATUS  | HEALTH  |  ADDRESSES   |
++----------+---------+---------------+--------------------------+---------+---------+--------------+
+| network  | default | ic-wsxnuht7zt |                          | Exists  |         |              |
++----------+---------+---------------+--------------------------+---------+---------+--------------+
+| instance | app     | app-1         | docker.io/node:20-alpine | Running | Unknown | 10.210.241.3 |
+|          +---------+---------------+--------------------------+---------+---------+--------------+
+|          | web     | web-1         | docker.io/nginx:alpine   | Running | Unknown | 10.210.241.2 |
++----------+---------+---------------+--------------------------+---------+---------+--------------+
 ```
 
-You can access containers directly: `curl http://10.149.206.30`
+You can access containers directly: `curl http://10.210.241.2`
 
 ### Port Publishing
 

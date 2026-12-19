@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/util"
@@ -138,7 +137,7 @@ func buildLsEntries(projects []incusApi.Project, instances []incusApi.InstanceFu
 	return entries
 }
 
-func writeLsOutput(w io.Writer, entries []lsEntry, format string, quiet bool) error {
+func writeLsOutput(w io.Writer, entries []lsEntry, format string, quiet, noColor bool) error {
 	if quiet {
 		for _, e := range entries {
 			_, err := fmt.Fprintln(w, e.Name)
@@ -150,21 +149,15 @@ func writeLsOutput(w io.Writer, entries []lsEntry, format string, quiet bool) er
 		return nil
 	}
 
-	switch format {
-	case "table":
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		_, err := fmt.Fprintln(tw, "NAME\tSTATUS\tCONFIG FILES")
-		if err != nil {
-			return err
-		}
-
-		var errs error
+	switch strings.SplitN(format, ",", 2)[0] {
+	case "table", "compact":
+		header := []string{"NAME", "STATUS", "CONFIG FILES"}
+		data := make([][]string, 0, len(entries))
 		for _, e := range entries {
-			_, err := fmt.Fprintf(tw, "%s\t%s\t%s\n", e.Name, e.Status, e.ConfigFiles)
-			errs = errors.Join(errs, err)
+			data = append(data, []string{e.Name, e.Status, e.ConfigFiles})
 		}
 
-		return errors.Join(errs, tw.Flush())
+		return renderTable(w, format, header, data, noColor)
 	case "json":
 		if entries == nil {
 			entries = []lsEntry{}
@@ -174,7 +167,7 @@ func writeLsOutput(w io.Writer, entries []lsEntry, format string, quiet bool) er
 		enc.SetIndent("", "  ")
 		return enc.Encode(entries)
 	default:
-		return fmt.Errorf("invalid format: %s (must be table or json)", format)
+		return fmt.Errorf("invalid format: %s (must be table, compact or json)", format)
 	}
 }
 
@@ -198,14 +191,10 @@ func newLsCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:  "format",
-				Usage: "Format the output. Values: [table | json]",
+				Usage: "Format the output. Values: [table | compact | json]",
 				Value: "table",
 				Action: func(_ context.Context, _ *cli.Command, v string) error {
-					if !slices.Contains([]string{"table", "json"}, v) {
-						return fmt.Errorf("invalid format: %s (must be table or json)", v)
-					}
-
-					return nil
+					return validateListFormat(v, "table", "compact", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_LS_FORMAT"),
 			},
@@ -264,7 +253,7 @@ func newLsCommand() *cli.Command {
 				w = os.Stdout
 			}
 
-			return writeLsOutput(w, entries, cmd.String("format"), cmd.Bool("quiet"))
+			return writeLsOutput(w, entries, cmd.String("format"), cmd.Bool("quiet"), noColor(ctx))
 		},
 	}
 }

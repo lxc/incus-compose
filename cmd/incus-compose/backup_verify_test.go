@@ -82,7 +82,7 @@ func TestPrintBackupVerify(t *testing.T) {
 	t.Run("table", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupVerify(out, "table", m, results)
+		err := printBackupVerify(out, "table", m, results, true)
 		require.NoError(t, err)
 
 		assert.Contains(t, out.String(), "VOLUME")
@@ -90,10 +90,21 @@ func TestPrintBackupVerify(t *testing.T) {
 		assert.Contains(t, out.String(), backupVerifyUncovered)
 	})
 
+	t.Run("compact draws no frame", func(t *testing.T) {
+		out := &bytes.Buffer{}
+
+		err := printBackupVerify(out, "compact", m, results, true)
+		require.NoError(t, err)
+
+		assert.NotContains(t, out.String(), "+")
+		assert.Contains(t, out.String(), "vol-data")
+		assert.Contains(t, out.String(), backupVerifyUncovered)
+	})
+
 	t.Run("json carries the timestamp it verified", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupVerify(out, "json", m, results)
+		err := printBackupVerify(out, "json", m, results, false)
 		require.NoError(t, err)
 
 		got := backupVerifyReport{}
@@ -105,7 +116,7 @@ func TestPrintBackupVerify(t *testing.T) {
 	})
 
 	t.Run("an unknown format is an error", func(t *testing.T) {
-		err := printBackupVerify(&bytes.Buffer{}, "toml", m, results)
+		err := printBackupVerify(&bytes.Buffer{}, "toml", m, results, false)
 
 		require.Error(t, err)
 	})

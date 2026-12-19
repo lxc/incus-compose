@@ -25,10 +25,10 @@ reports the project as a whole and knows about the ic-healthd sidecar.
 incus-compose list [SERVICE...]
 ```
 
-| Option         | Description                                    |
-| -------------- | ---------------------------------------------- |
-| `--format`     | table (default), yaml, json                    |
-| `--no-healthd` | Exclude the ic-healthd sidecar from the output |
+| Option         | Description                                                        |
+| -------------- | ------------------------------------------------------------------ |
+| `--format`     | table (default), compact, yaml, json; `,noheader` drops the header |
+| `--no-healthd` | Exclude the ic-healthd sidecar from the output                     |
 
 The `IMAGE` column shows the compose image for each service. The ic-healthd
 sidecar is listed by default; its image is resolved from the instance's stored
@@ -199,31 +199,31 @@ Flags given on the command line win. See
 [Environment Variables](../../environment-variables.md) for the resolution order
 and the flags that deliberately have none.
 
-| Command           | Variable                                | Flag             | Description                              |
-| ----------------- | --------------------------------------- | ---------------- | ---------------------------------------- |
-| `list`            | `INCUS_COMPOSE_LIST_FORMAT`             | `--format`       | Output format: `table`, `yaml` or `json` |
-| `list`            | `INCUS_COMPOSE_NO_HEALTHD`              | `--no-healthd`   | Don't list the healthd sidecar           |
-| `port-forward`    | `INCUS_COMPOSE_PORT_FORWARD_INDEX`      | `--index`        | Replica index if service is scaled       |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`           | `--image`        | Healthd OCI image                        |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_BINARY`          | `--binary`       | Local ic-healthd binary path             |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_INCUS`           | `--incus`        | Incus API URL for the sidecar            |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`         | `--network`      | Network for the sidecar (project scope)  |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`           | `--scope`        | `global` or `project`                    |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_PULL`            | `--pull`         | Pull policy                              |
-| `healthd up`      | `INCUS_COMPOSE_HEALTHD_TIMEOUT`         | `--timeout`      | Timeout for stopping                     |
-| `healthd down`    | `INCUS_COMPOSE_HEALTHD_IMAGE`           | `--image`        | Healthd OCI image                        |
-| `healthd down`    | `INCUS_COMPOSE_HEALTHD_DOWN_FORCE`      | `--force`        | Stop a shared daemon without asking      |
-| `healthd down`    | `INCUS_COMPOSE_HEALTHD_TIMEOUT`         | `--timeout`      | Timeout for stopping                     |
-| `healthd logs`    | `INCUS_COMPOSE_HEALTHD_LOGS_FOLLOW`     | `--follow`, `-f` | Follow log output                        |
-| `healthd restart` | `INCUS_COMPOSE_HEALTHD_RESTART_TIMEOUT` | `--timeout`      | Timeout for stopping                     |
-| `healthd status`  | `INCUS_COMPOSE_HEALTHD_STATUS_FORMAT`   | `--format`       | Output format: `text` or `json`          |
-| `healthd status`  | `INCUS_COMPOSE_HEALTHD_HTTP_PORT`       | `--port`         | HTTP port to query (default: 9153)       |
-| `healthd status`  | `INCUS_COMPOSE_HEALTHD_STATUS_METRICS`  | `--metrics`      | Include Prometheus metrics in output     |
-| `dns status`      | `INCUS_COMPOSE_DNS_STATUS_FORMAT`       | `--format`       | Output format: `text` or `json`          |
-| `dns status`      | `INCUS_COMPOSE_DNS_HTTP_PORT`           | `--port`         | HTTP port to query (default: 9153)       |
-| `dns status`      | `INCUS_COMPOSE_DNS_STATUS_METRICS`      | `--metrics`      | Include Prometheus metrics in output     |
-| `self-update`     | `INCUS_COMPOSE_SELF_UPDATE_DRAFT`       | `--draft`        | Also consider draft releases             |
-| `self-update`     | `INCUS_COMPOSE_SELF_UPDATE_PRE_RELEASE` | `--pre-release`  | Also consider pre-releases               |
+| Command           | Variable                                | Flag             | Description                                         |
+| ----------------- | --------------------------------------- | ---------------- | --------------------------------------------------- |
+| `list`            | `INCUS_COMPOSE_LIST_FORMAT`             | `--format`       | Output format: `table`, `compact`, `yaml` or `json` |
+| `list`            | `INCUS_COMPOSE_NO_HEALTHD`              | `--no-healthd`   | Don't list the healthd sidecar                      |
+| `port-forward`    | `INCUS_COMPOSE_PORT_FORWARD_INDEX`      | `--index`        | Replica index if service is scaled                  |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`           | `--image`        | Healthd OCI image                                   |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_BINARY`          | `--binary`       | Local ic-healthd binary path                        |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_INCUS`           | `--incus`        | Incus API URL for the sidecar                       |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`         | `--network`      | Network for the sidecar (project scope)             |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`           | `--scope`        | `global` or `project`                               |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_PULL`            | `--pull`         | Pull policy                                         |
+| `healthd up`      | `INCUS_COMPOSE_HEALTHD_TIMEOUT`         | `--timeout`      | Timeout for stopping                                |
+| `healthd down`    | `INCUS_COMPOSE_HEALTHD_IMAGE`           | `--image`        | Healthd OCI image                                   |
+| `healthd down`    | `INCUS_COMPOSE_HEALTHD_DOWN_FORCE`      | `--force`        | Stop a shared daemon without asking                 |
+| `healthd down`    | `INCUS_COMPOSE_HEALTHD_TIMEOUT`         | `--timeout`      | Timeout for stopping                                |
+| `healthd logs`    | `INCUS_COMPOSE_HEALTHD_LOGS_FOLLOW`     | `--follow`, `-f` | Follow log output                                   |
+| `healthd restart` | `INCUS_COMPOSE_HEALTHD_RESTART_TIMEOUT` | `--timeout`      | Timeout for stopping                                |
+| `healthd status`  | `INCUS_COMPOSE_HEALTHD_STATUS_FORMAT`   | `--format`       | Output format: `text` or `json`                     |
+| `healthd status`  | `INCUS_COMPOSE_HEALTHD_HTTP_PORT`       | `--port`         | HTTP port to query (default: 9153)                  |
+| `healthd status`  | `INCUS_COMPOSE_HEALTHD_STATUS_METRICS`  | `--metrics`      | Include Prometheus metrics in output                |
+| `dns status`      | `INCUS_COMPOSE_DNS_STATUS_FORMAT`       | `--format`       | Output format: `text` or `json`                     |
+| `dns status`      | `INCUS_COMPOSE_DNS_HTTP_PORT`           | `--port`         | HTTP port to query (default: 9153)                  |
+| `dns status`      | `INCUS_COMPOSE_DNS_STATUS_METRICS`      | `--metrics`      | Include Prometheus metrics in output                |
+| `self-update`     | `INCUS_COMPOSE_SELF_UPDATE_DRAFT`       | `--draft`        | Also consider draft releases                        |
+| `self-update`     | `INCUS_COMPOSE_SELF_UPDATE_PRE_RELEASE` | `--pre-release`  | Also consider pre-releases                          |
 
 `port-forward --dry-run` has no variable - see the exceptions table in
 [Environment Variables](../../environment-variables.md#cli-configuration).

@@ -48,10 +48,10 @@ again afterwards.
 incus-compose backup list
 ```
 
-| Option     | Description                 |
-| ---------- | --------------------------- |
-| `--format` | table (default), yaml, json |
-| `--pool`   | Storage pool to look in     |
+| Option     | Description                                                        |
+| ---------- | ------------------------------------------------------------------ |
+| `--format` | table (default), compact, yaml, json; `,noheader` drops the header |
+| `--pool`   | Storage pool to look in                                            |
 
 `SIZE` is what the run's backup volumes occupy. Incus reports usage per volume
 and not per restore point, so runs sharing a volume report the same figure, and
@@ -63,10 +63,10 @@ pools that do not track per-volume usage - `dir` among them - report `0B`.
 incus-compose backup verify [TIMESTAMP]
 ```
 
-| Option     | Description                 |
-| ---------- | --------------------------- |
-| `--format` | table (default), yaml, json |
-| `--pool`   | Storage pool to look in     |
+| Option     | Description                                                        |
+| ---------- | ------------------------------------------------------------------ |
+| `--format` | table (default), compact, yaml, json; `,noheader` drops the header |
+| `--pool`   | Storage pool to look in                                            |
 
 Checks the newest run, or the one the timestamp names. Each volume reports `ok`,
 `backup volume missing` or `restore point missing`, and the project is compared

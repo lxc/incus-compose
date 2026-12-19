@@ -59,6 +59,12 @@ form.
 
 ### Changed
 
+- `ps`, `list`, `ls`, `backup list` and `backup verify` render their tables as
+  boxes with merged leading columns, like `incus list`, and accept
+  `--format compact` and the `,noheader` modifier. `list`'s table header
+  `INCUSNAME` is now `INCUS_NAME`, matching `ps`. Tables draw box-drawing glyphs
+  with a pure-ASCII fallback under `NO_COLOR`/`--ansi never`. (by @jochumdev)
+
 - Replaced the live progress renderer with `internal/progress` and moved
   progress output to stderr (matching Docker Compose): TTY output now shows an
   operation header (`[+] up 4/6`), per-resource rows transitioning across
@@ -75,6 +81,9 @@ form.
   carries none. (by @jochumdev)
 
 ### Fixed
+
+- `--ansi always` now forces color output instead of disabling it; the flag's
+  `always` case was inverted and behaved like `never`. (by @jochumdev)
 
 - `up` now waits for the `/ready` endpoint of every sidecar it brings up
   (`ic-healthd`, `ic-dns`) before creating the project's instances. With

@@ -5,12 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v4"
@@ -75,36 +73,22 @@ func (c *ContainerStatuses) JSON() error {
 }
 
 // Table outputs statuses as a formatted table.
-func (c *ContainerStatuses) Table() error {
-	tw := tabwriter.NewWriter(c.Writer, 0, 0, 2, ' ', 0)
-	_, err := fmt.Fprintln(tw, "KIND\tNAME\tINCUSNAME\tIMAGE\tSTATUS\tHEALTH\tADDRESSES")
-	if err != nil {
-		return err
-	}
-
-	var errs error
+func (c *ContainerStatuses) Table(format string, noColor bool) error {
+	header := []string{"KIND", "NAME", "INCUS_NAME", "IMAGE", "STATUS", "HEALTH", "ADDRESSES"}
+	data := make([][]string, 0, len(c.Statuses))
 	for _, s := range c.Statuses {
-		addrs := ""
-		if len(s.Addresses) > 0 {
-			addrs = s.Addresses[0]
-			for _, a := range s.Addresses[1:] {
-				addrs += ", " + a
-			}
-		}
-		_, err := fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		data = append(data, []string{
 			s.Kind,
 			s.Name,
 			s.IncusName,
 			s.Image,
 			s.Status,
 			s.Health,
-			addrs,
-		)
-
-		errs = errors.Join(errs, err)
+			strings.Join(s.Addresses, ", "),
+		})
 	}
 
-	return errors.Join(errs, tw.Flush())
+	return renderTable(c.Writer, format, header, data, noColor)
 }
 
 func newListCommand() *cli.Command {
@@ -117,13 +101,10 @@ func newListCommand() *cli.Command {
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "format",
-				Usage: "Format the output. Values: [table | yaml | json]",
+				Usage: "Format the output. Values: [table | compact | yaml | json]",
 				Value: "table",
 				Action: func(ctx context.Context, cmd *cli.Command, v string) error {
-					if !slices.Contains([]string{"table", "yaml", "json"}, v) {
-						return fmt.Errorf("invalid format: %s (must be table, yaml or json)", v)
-					}
-					return nil
+					return validateListFormat(v, "table", "compact", "yaml", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_LIST_FORMAT"),
 			},
@@ -309,9 +290,10 @@ func newListCommand() *cli.Command {
 				return rErr
 			}
 
-			switch cmd.String("format") {
-			case "table":
-				err := statuses.Table()
+			format := cmd.String("format")
+			switch strings.SplitN(format, ",", 2)[0] {
+			case "table", "compact":
+				err := statuses.Table(format, noColor(ctx))
 				if err != nil {
 					c.LogError(err.Error())
 					return errLogged.Wrap(err)
