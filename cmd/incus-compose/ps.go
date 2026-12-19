@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/lxc/incus/v7/shared/util"
 	"github.com/urfave/cli/v3"
@@ -47,13 +46,10 @@ func newPsCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:  "format",
-				Usage: "Format the output. Values: [table | json]",
+				Usage: "Format the output. Values: [table | compact | json]",
 				Value: "table",
 				Action: func(ctx context.Context, cmd *cli.Command, v string) error {
-					if !slices.Contains([]string{"table", "json"}, v) {
-						return fmt.Errorf("invalid format: %s (must be table or json)", v)
-					}
-					return nil
+					return validateListFormat(v, "table", "compact", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_PS_FORMAT"),
 			},
@@ -300,35 +296,28 @@ func newPsCommand() *cli.Command {
 			}
 
 			// Output formatting
-			switch cmd.String("format") {
-			case "table":
-				tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-				_, _ = fmt.Fprintln(tw, "NAME\tSERVICE\tINCUS_NAME\tIMAGE\tSTATUS\tADDRESSES\tPORTS")
+			format := cmd.String("format")
+			switch strings.SplitN(format, ",", 2)[0] {
+			case "table", "compact":
+				header := []string{"NAME", "SERVICE", "INCUS_NAME", "IMAGE", "STATUS", "ADDRESSES", "PORTS"}
+				data := make([][]string, 0, len(entries))
 				for _, e := range entries {
 					status := e.Status
 					if e.ConfigChanged {
 						status += " (config changed)"
 					}
 
-					addrs := ""
-					if len(e.Addresses) > 0 {
-						addrs = e.Addresses[0]
-						for _, a := range e.Addresses[1:] {
-							addrs += ", " + a
-						}
-					}
-					_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+					data = append(data, []string{
 						e.Name,
 						e.Service,
 						e.IncusName,
 						e.Image,
 						status,
-						addrs,
+						strings.Join(e.Addresses, ", "),
 						strings.Join(e.Ports, ", "),
-					)
+					})
 				}
-				_ = tw.Flush()
-				return nil
+				return renderTable(w, format, header, data, noColor(ctx))
 			case "json":
 				enc := json.NewEncoder(w)
 				enc.SetIndent("", "  ")

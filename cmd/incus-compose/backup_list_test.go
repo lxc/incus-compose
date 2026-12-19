@@ -31,7 +31,7 @@ func TestPrintBackupList(t *testing.T) {
 	t.Run("table", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupList(out, "table", manifests, cfg)
+		err := printBackupList(out, "table", manifests, cfg, true)
 		require.NoError(t, err)
 
 		assert.Contains(t, out.String(), "TIMESTAMP")
@@ -45,10 +45,21 @@ func TestPrintBackupList(t *testing.T) {
 		assert.Contains(t, out.String(), "default")
 	})
 
+	t.Run("compact draws no frame", func(t *testing.T) {
+		out := &bytes.Buffer{}
+
+		err := printBackupList(out, "compact", manifests, cfg, true)
+		require.NoError(t, err)
+
+		assert.NotContains(t, out.String(), "+")
+		assert.Contains(t, out.String(), "first")
+		assert.Contains(t, out.String(), "5.2MB")
+	})
+
 	t.Run("json keeps the empty name", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupList(out, "json", manifests, cfg)
+		err := printBackupList(out, "json", manifests, cfg, false)
 		require.NoError(t, err)
 
 		var got []backupManifest
@@ -59,20 +70,23 @@ func TestPrintBackupList(t *testing.T) {
 		assert.Equal(t, "", got[1].Name, "the placeholder must not leak into the data")
 	})
 
-	t.Run("empty table shows only the header", func(t *testing.T) {
+	t.Run("empty table shows only the header frame", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupList(out, "table", nil, cfg)
+		err := printBackupList(out, "table", nil, cfg, true)
 		require.NoError(t, err)
 
-		// Tabwriter pads cells with spaces, so the header is not tab-separated.
-		assert.Equal(t, "TIMESTAMP  NAME  VOLUMES  POOL  SIZE\n", out.String())
+		lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+		require.Len(t, lines, 3)
+		for _, word := range []string{"TIMESTAMP", "NAME", "VOLUMES", "POOL", "SIZE"} {
+			assert.Contains(t, lines[1], word)
+		}
 	})
 
 	t.Run("empty json is an empty list", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupList(out, "json", nil, cfg)
+		err := printBackupList(out, "json", nil, cfg, false)
 		require.NoError(t, err)
 
 		assert.JSONEq(t, "[]", out.String())
@@ -81,7 +95,7 @@ func TestPrintBackupList(t *testing.T) {
 	t.Run("empty yaml is an empty list", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		err := printBackupList(out, "yaml", nil, cfg)
+		err := printBackupList(out, "yaml", nil, cfg, false)
 		require.NoError(t, err)
 
 		assert.Equal(t, "[]\n", out.String())

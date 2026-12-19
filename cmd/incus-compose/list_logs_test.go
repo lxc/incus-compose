@@ -42,10 +42,22 @@ func TestContainerStatusesFormats(t *testing.T) {
 		statuses := NewContainerStatuses(&buf)
 		statuses.Add(status)
 
-		require.NoError(t, statuses.Table())
+		require.NoError(t, statuses.Table("table", true))
 		assert.Contains(t, buf.String(), "KIND")
+		assert.Contains(t, buf.String(), "INCUS_NAME")
 		assert.Contains(t, buf.String(), "web-1")
 		assert.Contains(t, buf.String(), "10.0.0.2, fd42::2")
+	})
+
+	t.Run("table merges a repeated kind and service name", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		statuses := NewContainerStatuses(&buf)
+		statuses.Add(status)
+		statuses.Add(ProjectStatus{Kind: "container", Name: "web", IncusName: "web-2", Status: "Running"})
+
+		require.NoError(t, statuses.Table("table", true))
+		assert.Equal(t, 1, strings.Count(buf.String(), "container"), "the kind prints once per group")
 	})
 
 	t.Run("json", func(t *testing.T) {

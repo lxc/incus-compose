@@ -9,12 +9,12 @@ a local `compose.yaml`.
 incus-compose ls [options]
 ```
 
-| Option          | Description                                                        |
-| --------------- | ------------------------------------------------------------------ |
-| `-a`, `--all`   | Include stopped projects (including empty projects kept by `down`) |
-| `-q`, `--quiet` | Only display project names                                         |
-| `--format`      | `table` (default) or `json`                                        |
-| `--filter`      | Filter output by conditions (repeatable; `name=<regex>`)           |
+| Option          | Description                                                          |
+| --------------- | -------------------------------------------------------------------- |
+| `-a`, `--all`   | Include stopped projects (including empty projects kept by `down`)   |
+| `-q`, `--quiet` | Only display project names                                           |
+| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header |
+| `--filter`      | Filter output by conditions (repeatable; `name=<regex>`)             |
 
 By default, only projects with running or paused instances are shown and
 `STATUS` counts active instances only (e.g. `running(2)`). With `--all`, stopped
@@ -41,7 +41,7 @@ incus-compose ps [SERVICE...]
 | `-a`, `--all`   | Show all containers (including stopped ones)                     |
 | `-q`, `--quiet` | Only display Incus instance names                                |
 | `--services`    | Display compose service names instead of instances               |
-| `--format`      | table (default) or json                                          |
+| `--format`      | table (default), compact or json; `,noheader` drops the header   |
 | `--with-deps`   | Also list linked services (depends_on) - incus-compose extension |
 
 The table marks an instance created from an older service config

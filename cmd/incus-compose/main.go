@@ -769,7 +769,7 @@ func newRootCommand() *cli.Command {
 			} else {
 				switch strings.ToLower(cmd.String("ansi")) {
 				case "always":
-					noColor = true
+					noColor = false
 				case "auto":
 					// Non-windows and no terminal.
 					if runtime.GOOS == "windows" || isatty.IsTerminal(os.Stderr.Fd()) {
