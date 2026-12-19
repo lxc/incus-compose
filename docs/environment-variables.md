@@ -9,8 +9,9 @@ security and reproducibility reasons.
 
 By default, incus-compose loads environment variables from:
 
-1. `.env` file in the compose file's directory
-2. Files specified with `--env-file`
+1. `.env` file in the compose file's directory, or
+2. the files specified with `--env-file`, which replace the default `.env` (same
+   as docker compose: the `.env` file is then not read at all)
 
 These `.env` files **can reference OS environment variables** for interpolation:
 
@@ -33,7 +34,7 @@ these characters.
 
 ```mermaid
 flowchart LR
-    ENV[".env plus<br/>--env-file files"] --> M[compose model]
+    ENV[".env or the<br/>--env-file files"] --> M[compose model]
     OS["your shell environment<br/>PATH, EDITOR, ..."] -.->|"only where a .env line<br/>interpolates it"| ENV
     OS -->|"--os-env / -E"| M
 ```
