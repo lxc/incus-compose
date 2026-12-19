@@ -647,6 +647,14 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.Config.External {
+		// External networks are not managed: skip silently, no delete progress.
+		r.clearState()
+
+		r.client.resources.Remove(r)
+		return nil
+	}
+
 	options := NewOptions(opts...)
 
 	err := r.client.hookBefore(ctx, ActionDelete, r, options, nil)
@@ -660,14 +668,6 @@ func (r *Network) Delete(ctx context.Context, opts ...Option) error {
 	if !r.IsEnsured() {
 		r.client.resources.Remove(r)
 		return r.client.hookAfter(ctx, ActionDelete, r, options, ErrNotEnsured)
-	}
-
-	if r.Config.External {
-		// External networks are not managed - don't delete them
-		r.clearState()
-
-		r.client.resources.Remove(r)
-		return r.client.hookAfter(ctx, ActionDelete, r, options, nil)
 	}
 
 	err = r.get(ctx, r.IncusName())

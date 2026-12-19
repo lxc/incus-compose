@@ -803,3 +803,23 @@ func TestStorageVolumeIncusName(t *testing.T) {
 	assert.Equal(t, "existing", StorageVolumeIncusName("existing", true, ""))
 	assert.Equal(t, "shared_raw", StorageVolumeIncusName("data", true, "shared_raw"))
 }
+
+func TestStorageVolumeExternal_DeleteFiresNoHooks(t *testing.T) {
+	t.Parallel()
+	c := NewOfflineClient(t.Context(), "myproject")
+	r, err := c.Resource(KindStorageVolume, "ext-vol", &StorageVolumeConfig{External: true})
+	require.NoError(t, err)
+
+	calls := 0
+	c.AddHookBefore(func(_ context.Context, _ Action, _ Resource, _ Options, _ error) error {
+		calls++
+		return nil
+	})
+	c.AddHookAfter(func(_ context.Context, _ Action, _ Resource, _ Options, _ error) error {
+		calls++
+		return nil
+	})
+
+	require.NoError(t, RunAction(t.Context(), r, ActionDelete))
+	require.Zero(t, calls, "external volume delete must not emit progress hooks")
+}
