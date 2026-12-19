@@ -82,6 +82,10 @@ form.
   daemon, so `up` performs the wait itself; previously instances could start
   while `ic-dns` had not synced yet and resolve nothing. (by @jochumdev)
 
+- `down` no longer prints a `delete ... [done]` line for `external: true`
+  networks and volumes it keeps; external resources are now skipped silently on
+  delete. (#316)
+
 - External OVN networks are now peered on both sides with `icompose0` when using
   global `ic-dns` (and unpeered on `down` when no other project still has
   instances on the network), without modifying the external network's ACLs or
