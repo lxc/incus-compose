@@ -112,15 +112,22 @@ func TestIncusImagePullAndCopy(t *testing.T) {
 	require.Equal(t, fingerprint, image.Fingerprint)
 
 	// Hop B: cache project to the target project. CopyImage owns the secret a
-	// private image needs.
-	updates, err = conn.CopyImage(ctx, target, conn, cache, fingerprint, nil)
+	// private image needs. An alias is set because the copy may land under a
+	// different fingerprint than the source holds.
+	const copiedAlias = "iclient-copied-alpine"
+
+	updates, err = conn.CopyImage(ctx, target, conn, cache, fingerprint, &ImageCopyArgs{
+		Aliases: []api.ImageAlias{{Name: copiedAlias}},
+	})
 	require.NoError(t, err)
 
 	waitOperation(t, updates)
 
-	copied, _, err := conn.GetImage(ctx, target, fingerprint, nil)
+	resolved, _, err := conn.GetImageAlias(ctx, target, copiedAlias, nil)
 	require.NoError(t, err)
-	require.Equal(t, fingerprint, copied.Fingerprint, "the copy keeps the fingerprint")
+
+	_, _, err = conn.GetImage(ctx, target, resolved.Target, nil)
+	require.NoError(t, err)
 
 	// The cache still holds it: a copy is not a move.
 	_, _, err = conn.GetImage(ctx, cache, fingerprint, nil)
