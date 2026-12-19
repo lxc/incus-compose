@@ -886,7 +886,14 @@ func (r *Image) copyToProject(ctx context.Context, args Options, cacheAlias *inc
 		return ErrCreate.WithText("project image").Wrap(err)
 	}
 
-	err = r.ociStoreConfig(ctx, conn, r.client.incusProject, cacheAlias.Target, "", nil)
+	// The copy may land under a different fingerprint than the cache holds;
+	// resolve the alias rather than assuming it carried over.
+	projectAlias, _, err := conn.GetImageAlias(ctx, r.client.incusProject, r.incusName, nil)
+	if err != nil {
+		return ErrCreate.WithText("resolving the project alias after copy").Wrap(err)
+	}
+
+	err = r.ociStoreConfig(ctx, conn, r.client.incusProject, projectAlias.Target, "", nil)
 	if err != nil {
 		return ErrCreate.WithText("storing OCI config in project image").Wrap(err)
 	}

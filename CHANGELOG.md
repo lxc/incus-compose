@@ -218,6 +218,11 @@ form.
   domain. A service can opt out of project DNS entirely with
   `x-incus-compose.dns.disabled: true`. (by @jochumdev, #298)
 
+- `up` no longer fails with "image not found" on Incus versions that assign a
+  new fingerprint when copying an image between projects: the copy is resolved
+  by its alias in the target project instead of assuming the source fingerprint
+  carried over. (by @jochumdev)
+
 ## [v1.4.2] - 2026-11-22
 
 ### Added
