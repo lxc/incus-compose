@@ -377,10 +377,10 @@ warnings:
 
 ## See Also
 
-- [dns.md](../../docs/root/dns.md) - the binary, its flags and what it serves
-- [ievent/architecture/index.md](../../docs/root/ievent/architecture/index.md) -
-  the chain and the positions in it
-- [ievent/architecture/dns.md](../../docs/root/ievent/architecture/dns.md) - the
-  engine, and how a view is built and answered from
-- [ievent/architecture/enricher.md](../../docs/root/ievent/architecture/enricher.md) -
-  the pass, and what it asks Incus for
+- [dns.md](../../docs/dns.md) - the binary, its flags and what it serves
+- [developer/ievent/index.md](../../docs/developer/ievent/index.md) - the chain
+  and the positions in it
+- [developer/dns.md](../../docs/developer/dns.md) - the engine, and how a view
+  is built and answered from
+- [developer/ievent/enricher.md](../../docs/developer/ievent/enricher.md) - the
+  pass, and what it asks Incus for

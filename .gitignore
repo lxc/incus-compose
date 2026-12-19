@@ -41,3 +41,6 @@ go.work.sum
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# MkDocs site output.
+/site/

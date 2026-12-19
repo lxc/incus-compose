@@ -42,7 +42,7 @@ Follow the [Go proverbs](https://go-proverbs.github.io/).
 ## Architecture and design rules
 
 Its core design principles are documented in
-[docs/root/developer/index.md](docs/root/developer/index.md).
+[docs/developer/index.md](docs/developer/index.md).
 
 Read the documentation in your own checkout, not the published site: `docs/` is
 a submodule, and a feature branch may carry a version of it that the site does
@@ -98,9 +98,9 @@ layers "for future flexibility".
 ## Build and Test Commands
 
 Everything runs through `just`; use it instead of raw `go`. `just --list` shows
-all of them, and
-[docs/root/developer/testing.md](docs/root/developer/testing.md) documents each
-in full, along with fixtures, coverage and the environment they need.
+all of them, and [docs/developer/testing.md](docs/developer/testing.md)
+documents each in full, along with fixtures, coverage and the environment they
+need.
 
 ```bash
 just build                  # Dev binary, and the sidecar image it is stamped with
@@ -283,8 +283,8 @@ Ensure".
 ## Testing
 
 Tiers, fixtures, coverage, and how to drive the CLI from a test are documented
-in [docs/root/developer/testing.md](docs/root/developer/testing.md). Read it
-before writing a test.
+in [docs/developer/testing.md](docs/developer/testing.md). Read it before
+writing a test.
 
 One policy rather than a technique, so it lives here: **do not add mocks.** A
 fake `incus.InstanceServer` encodes a guess about what the daemon returns, and a

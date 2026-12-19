@@ -1,0 +1,108 @@
+site_name: incus-compose
+site_url: https://incus-compose.org/compose/
+site_description: >-
+  A drop-in replacement for docker compose that runs your compose.yaml on
+  Incus - with the full Incus API available as an escape hatch when you need
+  more than the Compose spec covers.
+repo_url: https://github.com/lxc/incus-compose
+
+docs_dir: docs
+exclude_docs: |
+  presentations/
+
+theme:
+  name: material
+  logo: assets/containers.png
+  favicon: assets/containers.png
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+
+markdown_extensions:
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Why Incus?: why-incus.md
+  - Getting Started:
+      - Getting Started: getting-started/index.md
+      - Windows: getting-started/windows.md
+  - Air-gapped and Proxied Installs: air-gapped.md
+  - Terminology: terminology.md
+  - CLI Reference:
+      - CLI Reference: cli-reference/index.md
+      - Up and Down: cli-reference/up-and-down.md
+      - Images: cli-reference/images.md
+      - Exec, Run and CP: cli-reference/exec-run-and-cp.md
+      - Inspecting a project: cli-reference/inspect.md
+      - Lifecycle: cli-reference/lifecycle.md
+      - Extensions:
+          - Extensions: cli-reference/extensions/index.md
+          - Backup: cli-reference/extensions/backup.md
+  - Compose Compatibility:
+      - Compose Compatibility: compose-compatibility/index.md
+      - Behavioral Differences: compose-compatibility/differences.md
+      - Networks: compose-compatibility/networks.md
+      - Secrets and configs: compose-compatibility/secrets-and-configs.md
+      - Services: compose-compatibility/services.md
+      - Volumes: compose-compatibility/volumes.md
+  - Extras: extras.md
+  - Builds: builds.md
+  - Environment Variables: environment-variables.md
+  - Health Checking (ic-healthd): healthd.md
+  - DNS (ic-dns): dns.md
+  - Examples:
+      - Examples: examples/index.md
+      - Caddy: examples/caddy.md
+      - Gitea: examples/gitea.md
+      - Hugo: examples/hugo.md
+      - Immich: examples/immich.md
+      - Kimai: examples/kimai.md
+      - LeafWiki: examples/leafwiki.md
+      - OCI Registry Cache: examples/oci-registry-cache.md
+      - pdns: examples/pdns.md
+      - WikiJS: examples/wikijs.md
+  - Developer:
+      - Developer: developer/index.md
+      - Client:
+          - Client: developer/client/index.md
+          - Errors: developer/client/errors.md
+          - Hooks: developer/client/hooks.md
+          - Image Resource: developer/client/image.md
+          - Instance Details: developer/client/instance.md
+          - Advisory Locking: developer/client/locking.md
+          - Storage Volume: developer/client/storage_volume.md
+      - Progress: developer/progress.md
+      - Testing Guide: developer/testing.md
+      - iclient: developer/iclient.md
+      - GitHub Actions runner: developer/github-runner.md
+      - ievent:
+          - ievent: developer/ievent/index.md
+          - debounce: developer/ievent/debounce.md
+          - enricher: developer/ievent/enricher.md
+          - http: developer/ievent/http.md
+          - log: developer/ievent/log.md
+          - source: developer/ievent/source.md
+      - ic-healthd Internals: developer/healthd.md
+      - DNS Architecture & Daemon Internals (ic-dns): developer/dns.md
+  - Source: source.md
