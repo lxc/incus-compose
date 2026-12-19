@@ -59,12 +59,13 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 	}
 
 	marks := options.marks
+	defaults := options.defaults
 	if oneOff != nil {
 		service = oneOffService(service, oneOff)
 		marks = oneOffMarks(marks)
 	}
 
-	config, err := instanceConfig(c, service, p.Name, marks)
+	config, err := instanceConfig(c, service, p.Name, defaults, marks)
 	if err != nil {
 		errs = errors.Join(errs, err)
 	}
@@ -490,8 +491,9 @@ func oneOffMarks(marks map[string]string) map[string]string {
 // instanceConfig builds the Incus instance config map from a compose service.
 // Environment vars become environment.* keys, labels become user.* keys, and
 // restart/resource/healthcheck settings and raw x-incus options are merged in.
-func instanceConfig(c *client.Client, service types.ServiceConfig, projectName string, marks map[string]string) (map[string]string, error) {
+func instanceConfig(c *client.Client, service types.ServiceConfig, projectName string, defaults, marks map[string]string) (map[string]string, error) {
 	config := make(map[string]string, len(service.Environment)+len(service.Labels))
+	maps.Copy(config, defaults)
 
 	// Environment variables
 	for key, val := range service.Environment {
@@ -584,9 +586,14 @@ func instanceConfig(c *client.Client, service types.ServiceConfig, projectName s
 	}
 
 	// DNS - https://github.com/compose-spec/compose-spec/blob/main/05-services.md#dns
-	if c.Global().HasExtension(shared.Incus72Extension) {
+	dnsDisabled := serviceDNSDisabled(service)
+	if c.Global().HasExtension(shared.Incus72Extension) && !dnsDisabled {
 		if len(service.DNS) > 0 {
 			config["oci.dns.nameservers"] = strings.Join(service.DNS, ",")
+			// Setting dns: without dns_search: suppresses the default search domain.
+			if len(service.DNSSearch) == 0 {
+				delete(config, "oci.dns.search")
+			}
 		}
 		if len(service.DNSSearch) > 0 {
 			config["oci.dns.search"] = strings.Join(service.DNSSearch, ",")
@@ -594,6 +601,9 @@ func instanceConfig(c *client.Client, service types.ServiceConfig, projectName s
 		if service.DomainName != "" {
 			config["oci.dns.domain"] = service.DomainName
 		}
+	} else if dnsDisabled {
+		delete(config, "oci.dns.nameservers")
+		delete(config, "oci.dns.search")
 	}
 
 	// Apply x-incus extensions (raw Incus options)
@@ -1831,6 +1841,18 @@ func volumeXIncusComposePool(volDef types.VolumeConfig) string {
 		return ""
 	}
 	return pool
+}
+
+// serviceDNSDisabled reports whether the service opts out of project DNS via
+// x-incus-compose.dns.disabled: true.
+func serviceDNSDisabled(service types.ServiceConfig) bool {
+	var ext struct {
+		DNS struct {
+			Disabled bool `mapstructure:"disabled"`
+		} `mapstructure:"dns"`
+	}
+	ok, err := service.Extensions.Get("x-incus-compose", &ext)
+	return ok && err == nil && ext.DNS.Disabled
 }
 
 // serviceXIncusExtensions extracts the x-incus extension map from a compose service

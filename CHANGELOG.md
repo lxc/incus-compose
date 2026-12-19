@@ -211,6 +211,13 @@ form.
   the replicas it created are stopped rather than deleted as surplus. (by
   @jagadabi-tarun-meesho, #296)
 
+- A service's `dns:` was overridden by the project's ic-dns nameserver when `up`
+  recreated the instance after a config change. Project DNS values are now
+  applied as overridable defaults, so `dns:`, `dns_search:` and `x-incus` win
+  over them; setting `dns:` without `dns_search:` also drops the default search
+  domain. A service can opt out of project DNS entirely with
+  `x-incus-compose.dns.disabled: true`. (by @jochumdev, #298)
+
 ## [v1.4.2] - 2026-11-22
 
 ### Added

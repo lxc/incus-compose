@@ -240,6 +240,9 @@ type Project struct {
 
 	// InstanceMarks is stamped on every instance; see LoadInstanceMarks.
 	InstanceMarks map[string]string `json:"-" yaml:"-"`
+
+	// InstanceDefaults is applied before service config; services may override it.
+	InstanceDefaults map[string]string `json:"-" yaml:"-"`
 }
 
 // XICNetwork is the x-incus-compose.network block.
@@ -560,8 +563,9 @@ func (p *Project) InstanceNames(ctx context.Context, c *client.Client, services 
 
 // ResourcesOptions configures how services are converted to stack operations.
 type ResourcesOptions struct {
-	Scale map[string]int // service name -> replica count override
-	marks map[string]string
+	Scale    map[string]int // service name -> replica count override
+	marks    map[string]string
+	defaults map[string]string
 
 	// noAutoVolumes carries x-incus-compose.auto-volumes: false to the instances.
 	noAutoVolumes bool
@@ -653,6 +657,7 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 	}
 
 	options.marks = p.InstanceMarks
+	options.defaults = p.InstanceDefaults
 	options.noAutoVolumes = p.ClientConfig.NoAutoVolumes
 	options.uplink = p.ClientConfig.Network.Uplink
 	options.noDNS = p.ClientConfig.DNS.Disabled
