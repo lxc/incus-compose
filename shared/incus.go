@@ -1,5 +1,9 @@
 package shared
 
+// StoragePoolDetect is the --storage-pool flag value meaning auto-detect the
+// pool from the server's default profile or first available pool.
+const StoragePoolDetect = "detect"
+
 // Those define extensions that came with a specific release.
 const (
 	Incus72Extension = "oci_network_config"

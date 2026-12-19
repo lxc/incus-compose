@@ -293,6 +293,11 @@ func (c *Client) Config() ClientConfig {
 	return c.config
 }
 
+// SetDefaultStoragePool overrides the default storage pool for this project client.
+func (c *Client) SetDefaultStoragePool(pool string) {
+	c.config.DefaultStoragePool = pool
+}
+
 // IsConnected reports whether the project client can run Incus operations.
 func (c *Client) IsConnected() bool {
 	return c != nil && c.incus != nil

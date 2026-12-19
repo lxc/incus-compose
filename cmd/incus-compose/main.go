@@ -34,6 +34,10 @@ import (
 // records ownership only; watching is HealthEnabledKey, a separate decision.
 const managedKey = "user.incus-compose.managed"
 
+// storagePoolKey persists the storage pool resolved at up on the Incus project,
+// so down finds volumes without repeating --storage-pool.
+const storagePoolKey = "user.incus-compose.storage-pool"
+
 // defaultGlobalProject holds the locks, the tools volume and the shared
 // sidecars unless --global-project names another.
 const defaultGlobalProject = "incus-compose"
@@ -698,8 +702,8 @@ func newRootCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:    "storage-pool",
-				Usage:   `Default storage pool to use, 'detect' will auto detect the name`,
-				Value:   "detect",
+				Usage:   `Default storage pool to use, '` + shared.StoragePoolDetect + `' will auto detect the name`,
+				Value:   shared.StoragePoolDetect,
 				Sources: cli.EnvVars("INCUS_COMPOSE_STORAGE_POOL"),
 			},
 			&cli.StringFlag{

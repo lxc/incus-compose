@@ -10,6 +10,7 @@ import (
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/project"
+	"github.com/lxc/incus-compose/shared"
 )
 
 type downArgs struct {
@@ -331,6 +332,17 @@ func newDownCommand() *cli.Command {
 				return errLogged.Wrap(err)
 			}
 			defer c.WarnError(c.Done, "Failure during Client.Done()")
+
+			// When the pool is auto-detected, prefer the pool persisted at up so
+			// volumes created under a different --storage-pool are found.
+			if cmd.Root().String("storage-pool") == shared.StoragePoolDetect {
+				projConfig, err := globalClient.ProjectConfig(p.Name)
+				if err == nil {
+					if pool := projConfig[storagePoolKey]; pool != "" {
+						c.SetDefaultStoragePool(pool)
+					}
+				}
+			}
 
 			if err := c.Open(); err != nil {
 				globalClient.LogError("Opening the project client", "project", p.Name, "error", err)

@@ -215,6 +215,13 @@ form.
   the replicas it created are stopped rather than deleted as surplus. (by
   @jagadabi-tarun-meesho, #296)
 
+- `down --volumes` now finds volumes that `up` created under a different
+  `--storage-pool` than the current default resolves to. `up` persists the
+  resolved pool on the Incus project, and `down` reads it back when
+  `--storage-pool` is `detect` (the default); an explicit `--storage-pool` still
+  wins. Projects last brought up before this change need one more `up` to
+  persist the pool.
+
 - A service's `dns:` was overridden by the project's ic-dns nameserver when `up`
   recreated the instance after a config change. Project DNS values are now
   applied as overridable defaults, so `dns:`, `dns_search:` and `x-incus` win
