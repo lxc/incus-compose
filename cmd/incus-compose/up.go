@@ -206,6 +206,14 @@ func newUpCommand() *cli.Command {
 			}
 			defer c.WarnError(c.Done, "Failure during Client.Done()")
 
+			// Persist the resolved pool so down finds volumes without --storage-pool.
+			err = globalClient.UpdateProjectConfig(p.Name, map[string]string{
+				storagePoolKey: c.Config().DefaultStoragePool,
+			})
+			if err != nil {
+				globalClient.LogWarn("Persisting the storage pool", "error", err)
+			}
+
 			err = c.Open()
 			if err != nil {
 				globalClient.LogError("Opening the project client", "error", err)
