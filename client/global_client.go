@@ -260,7 +260,7 @@ type GlobalClient struct {
 func New(ctx context.Context, opts ...ClientOption) *GlobalClient {
 	config := ClientConfig{
 		Logger:             slog.Default(),
-		DefaultStoragePool: "detect",
+		DefaultStoragePool: shared.StoragePoolDetect,
 		NetworkPrefix:      "ic-",
 		DescriptionFormat:  DefaultGlobalProject + ": %s",
 		GlobalProject:      DefaultGlobalProject,
@@ -509,7 +509,7 @@ func (c *GlobalClient) Connect() error {
 		return ErrServerTooOld.WithText("(this one reports " + server.Environment.ServerVersion + ")")
 	}
 
-	if c.config.DefaultStoragePool == "detect" {
+	if c.config.DefaultStoragePool == shared.StoragePoolDetect {
 		err = c.detectStoragePool()
 		if err != nil {
 			return err
