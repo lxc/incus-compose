@@ -5,7 +5,7 @@ set -euo pipefail
 # Use it however you want, no restrictions.
 
 # Rebuilds the ic-runner project and its "runner" container from nothing, the
-# steps of docs/root/developer/github-runner.md as far as they go without a
+# steps of docs/developer/github-runner.md as far as they go without a
 # GitHub registration token.
 #
 # The GitHub Actions runner is unpacked into ~/gh01 and copied to gh02, gh03 and

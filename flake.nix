@@ -30,6 +30,10 @@
             git
             shellcheck
             prettier
+            (python3.withPackages (ps: [
+              ps.mkdocs
+              ps.mkdocs-material
+            ]))
           ];
 
           env = {

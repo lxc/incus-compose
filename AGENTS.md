@@ -127,7 +127,7 @@ depends on the CLI framework.
 This project's testing model differs from the org default, so the org testing
 rules do not apply here. Follow this repo's own rules in
 [CONTRIBUTING.md](CONTRIBUTING.md) and
-[docs/root/architecture/testing.md](docs/root/architecture/testing.md).
+[docs/developer/testing.md](docs/developer/testing.md).
 
 ## Working in this repo
 
@@ -194,7 +194,7 @@ Which tests care:
 Iterating on the daemon itself is faster without a sidecar at all: run it on the
 host and attach a project with `up --external-healthd`, or push a local binary
 with `healthd up --binary`. See
-[docs/root/architecture/healthd.md](docs/root/architecture/healthd.md).
+[docs/developer/healthd.md](docs/developer/healthd.md).
 
 Two invariants a change must not break:
 
