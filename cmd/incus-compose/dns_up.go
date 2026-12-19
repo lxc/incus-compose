@@ -220,7 +220,9 @@ func dnsUp(ctx context.Context, p *project.Project, c *client.Client, args dnsUp
 
 	stack := client.NewStack(hc, client.StackWorkers(params.stackWorkers), client.StackFailFast())
 
-	pResources, err := p.Resources(ctx, c)
+	// Use a clone so instance resources built before DNS defaults are set do
+	// not pollute c's cache; only networks are read from the result.
+	pResources, err := p.Resources(ctx, c.Clone())
 	if err != nil {
 		c.LogError("Getting the service resources", "error", err)
 		return errLogged.Wrap(err)

@@ -211,6 +211,13 @@ form.
   the replicas it created are stopped rather than deleted as surplus. (by
   @jagadabi-tarun-meesho, #296)
 
+- A service's `dns:` was overridden by the project's ic-dns nameserver when `up`
+  recreated the instance after a config change. Project DNS values are now
+  applied as overridable defaults, so `dns:`, `dns_search:` and `x-incus` win
+  over them; setting `dns:` without `dns_search:` also drops the default search
+  domain. A service can opt out of project DNS entirely with
+  `x-incus-compose.dns.disabled: true`. (by @jochumdev, #298)
+
 - `up` no longer fails with "image not found" on Incus versions that assign a
   new fingerprint when copying an image between projects: the copy is resolved
   by its alias in the target project instead of assuming the source fingerprint

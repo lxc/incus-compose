@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -269,6 +270,120 @@ services:
 
 	assert.NotEmpty(t, inst.Config["oci.dns.nameservers"], "instance must have oci.dns.nameservers set")
 	assert.Equal(t, pn+"."+project.DefaultDNSZoneSuffix, inst.Config["oci.dns.search"], "instance must have oci.dns.search set to default zone")
+}
+
+// TestE2EDNSPerServiceDNSOverride is the #298 reproducer: a service that adds
+// dns: after its first up must get it on the recreate, and removing it again
+// must revert to the ic-dns default. Without the InstanceDefaults split the
+// recreate kept the ic-dns IP over the service's own dns:.
+func TestE2EDNSPerServiceDNSOverride(t *testing.T) {
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := strings.ToLower(t.Name())
+
+	composeNoDNS := `name: ` + pn + `
+x-incus-compose:
+  dns:
+    scope: project
+services:
+  web:
+    image: docker.io/alpine:edge
+    x-incus:
+      oci.entrypoint: sh
+`
+	composeWithDNS := `name: ` + pn + `
+x-incus-compose:
+  dns:
+    scope: project
+services:
+  web:
+    image: docker.io/alpine:edge
+    x-incus:
+      oci.entrypoint: sh
+    dns: [9.9.9.9]
+`
+
+	dir := testlib.WriteTempFiles(t, map[string]string{"compose.yaml": composeNoDNS})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-healthd")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	inst, _, err := conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+
+	dnsIP := inst.Config["oci.dns.nameservers"]
+	require.NotEmpty(t, dnsIP, "instance must get the ic-dns nameserver by default")
+	require.Equal(t, pn+"."+project.DefaultDNSZoneSuffix, inst.Config["oci.dns.search"])
+	createdAt := inst.CreatedAt
+
+	// Adding dns: changes the config hash, so up recreates the instance.
+	require.NoError(t, os.WriteFile(compose, []byte(composeWithDNS), 0o600))
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-healthd")
+	require.NoError(t, err)
+
+	inst, _, err = conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+
+	assert.True(t, inst.CreatedAt.After(createdAt), "adding dns: must recreate the instance")
+	assert.Equal(t, "9.9.9.9", inst.Config["oci.dns.nameservers"], "service dns: must win over the ic-dns default on recreate")
+	assert.Empty(t, inst.Config["oci.dns.search"], "dns: without dns_search: suppresses the default search domain")
+
+	// Removing dns: again recreates and reverts to the project default.
+	require.NoError(t, os.WriteFile(compose, []byte(composeNoDNS), 0o600))
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-healthd")
+	require.NoError(t, err)
+
+	inst, _, err = conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, dnsIP, inst.Config["oci.dns.nameservers"], "removing dns: must revert to the ic-dns default")
+	assert.Equal(t, pn+"."+project.DefaultDNSZoneSuffix, inst.Config["oci.dns.search"])
+}
+
+func TestE2EDNSPerServiceDNSOverrideScale(t *testing.T) {
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := strings.ToLower(t.Name())
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `name: ` + pn + `
+x-incus-compose:
+  dns:
+    scope: project
+services:
+  web:
+    image: docker.io/alpine:edge
+    x-incus:
+      oci.entrypoint: sh
+    dns: [9.9.9.9]
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-healthd", "--scale", "web=2")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	for _, name := range []string{"web-1", "web-2"} {
+		inst, _, err := conn.GetInstance(ctx, c.IncusProject(), name, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "9.9.9.9", inst.Config["oci.dns.nameservers"], "replica %s must keep the service dns:", name)
+		assert.Empty(t, inst.Config["oci.dns.search"], "replica %s must not get the default search domain", name)
+	}
 }
 
 func TestE2EDNSExternalOVNNetwork(t *testing.T) {

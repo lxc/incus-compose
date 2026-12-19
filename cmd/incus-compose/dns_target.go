@@ -312,3 +312,16 @@ func stampDNSACLSubject(resources map[string][]client.Resource, subject string) 
 		}
 	}
 }
+
+// backfillDNSConfigs patches the project DNS keys an instance's resolved
+// config wants onto the live instance, skipping the keys it already has.
+func backfillDNSConfigs(ctx context.Context, inst *client.Instance) error {
+	want := map[string]string{}
+	for _, k := range []string{"oci.dns.nameservers", "oci.dns.search"} {
+		if v, ok := inst.Config.Extensions[k]; ok {
+			want[k] = v
+		}
+	}
+
+	return inst.AddConfigs(ctx, want)
+}

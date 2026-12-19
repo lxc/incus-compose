@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 	"time"
 
@@ -54,6 +55,36 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 		return errLogged.Wrap(err)
 	}
 
+	// DNS defaults must be set before Resources builds the instances: Ensure
+	// backfills missing keys from the resolved config, and the backfill below
+	// derives what each instance wants from it too.
+	var dnsSubject string
+	if !p.ClientConfig.DNS.Disabled {
+		dnsAddrs, derr := resolveDNSIPs(ctx, c, args.Timeout)
+		if derr == nil && len(dnsAddrs) > 0 {
+			dnsSubject = formatHostCIDRs(dnsAddrs)
+
+			zone := p.ClientConfig.DNS.Zone
+			if zone == "" {
+				pConfig, pErr := c.Global().ProjectConfig(p.Name)
+				if pErr == nil && pConfig[shared.DNSZoneKey] != "" {
+					zone = pConfig[shared.DNSZoneKey]
+				} else {
+					zone = p.Name + "." + project.DefaultDNSZoneSuffix
+				}
+			}
+
+			dnsConfigs := map[string]string{
+				"oci.dns.nameservers": dnsAddrs[0].String(),
+				"oci.dns.search":      strings.TrimSuffix(zone, "."),
+			}
+			if p.InstanceDefaults == nil {
+				p.InstanceDefaults = map[string]string{}
+			}
+			maps.Copy(p.InstanceDefaults, dnsConfigs)
+		}
+	}
+
 	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale))
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)
@@ -85,36 +116,17 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 		errs = errors.Join(errs, err)
 	}
 
-	if !p.ClientConfig.DNS.Disabled {
-		dnsAddrs, err := resolveDNSIPs(ctx, c, args.Timeout)
-		if err == nil && len(dnsAddrs) > 0 {
-			dnsIP := dnsAddrs[0].String()
-			stampDNSACLSubject(myResources, formatHostCIDRs(dnsAddrs))
+	if dnsSubject != "" {
+		stampDNSACLSubject(myResources, dnsSubject)
 
-			zone := p.ClientConfig.DNS.Zone
-			if zone == "" {
-				pConfig, pErr := c.Global().ProjectConfig(p.Name)
-				if pErr == nil && pConfig[shared.DNSZoneKey] != "" {
-					zone = pConfig[shared.DNSZoneKey]
-				} else {
-					zone = p.Name + "." + project.DefaultDNSZoneSuffix
-				}
-			}
-
-			dnsConfigs := map[string]string{
-				"oci.dns.nameservers": dnsIP,
-				"oci.dns.search":      strings.TrimSuffix(zone, "."),
-			}
-
-			for _, res := range myResources {
-				for _, r := range res {
-					inst, ok := r.(*client.Instance)
-					if ok && inst.IsEnsured() {
-						err = inst.AddConfigs(ctx, dnsConfigs)
-						if err != nil {
-							c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
-							errs = errors.Join(errs, err)
-						}
+		for _, res := range myResources {
+			for _, r := range res {
+				inst, ok := r.(*client.Instance)
+				if ok && inst.IsEnsured() {
+					err = backfillDNSConfigs(ctx, inst)
+					if err != nil {
+						c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
+						errs = errors.Join(errs, err)
 					}
 				}
 			}
