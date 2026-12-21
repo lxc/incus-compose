@@ -60,6 +60,12 @@ form.
 - `deploy.placement.constraints` accepts `node.architecture` and
   `node.description`. (by @jochumdev and @tallica)
 
+- On a cluster, `x-incus-compose.placement.affinity` / `anti-affinity` place a
+  service on, or away from, the members running another service; `soft: true`
+  turns a rule into a preference. See
+  [Extras](https://incus-compose.org/extras#affinity-and-anti-affinity). (by
+  @jochumdev and @tallica, #274)
+
 ### Changed
 
 - **Breaking:** `node.labels.<key>` in `deploy.placement` now reads

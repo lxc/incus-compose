@@ -308,7 +308,9 @@ services:
   `{service}-N`, default `1`), or the count given by `--scale`.
 - `global`: on an Incus cluster, deploys one replica onto every online cluster
   member matching `deploy.placement.constraints` (or one instance on a
-  standalone server).
+  standalone server). Hard
+  [affinity rules](../extras.md#affinity-and-anti-affinity) of the service
+  narrow those members further.
 
 ### Cluster Placement (`deploy.placement`)
 
@@ -339,6 +341,9 @@ are automatically pinned to the connected cluster member, and scaling
 default. Pass `--allow-local-storage` (`INCUS_COMPOSE_ALLOW_LOCAL_STORAGE`) or
 set `x-incus-compose.allow-local-storage: true` to override this check when
 member-local storage per replica is intended.
+
+To place a service relative to other services, use
+[`affinity` and `anti-affinity`](../extras.md#affinity-and-anti-affinity).
 
 ### Resource Limits (`deploy.resources.limits`)
 

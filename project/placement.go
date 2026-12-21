@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -58,11 +59,14 @@ type stackPlacement struct {
 	existingVolumeTarget string
 	members              []incusApi.ClusterMember
 	serviceRemote        map[string]bool
+
+	// locations maps the Incus name of every existing instance to its member.
+	locations map[string]string
 }
 
-// resolveStackPlacement gathers cluster membership, storage locality, and any
-// existing local-volume target once for the whole stack.
-func (p *Project) resolveStackPlacement(ctx context.Context, c *client.Client) (*stackPlacement, error) {
+// resolveStackPlacement gathers cluster membership, storage locality, instance
+// locations and any existing local-volume target once for the whole stack.
+func (p *Project) resolveStackPlacement(ctx context.Context, c *client.Client, existing []incusApi.InstanceFull) (*stackPlacement, error) {
 	sp := &stackPlacement{}
 	if c == nil || !c.Global().IsClustered() {
 		return sp, nil
@@ -78,6 +82,11 @@ func (p *Project) resolveStackPlacement(ctx context.Context, c *client.Client) (
 	sp.networkType = c.NetworkType()
 	sp.members = members
 	sp.serviceRemote = make(map[string]bool, len(p.Services))
+	sp.locations = make(map[string]string, len(existing))
+
+	for _, inst := range existing {
+		sp.locations[inst.Name] = inst.Location
+	}
 
 	for _, service := range p.Services {
 		remotePool, err := p.isServiceStorageRemote(c, service)
@@ -113,36 +122,150 @@ type clusterPlacementEnv struct {
 	members              []incusApi.ClusterMember
 }
 
-// resolveServicePlacement computes the desired replica count and per-replica
-// cluster target member names for a service.
-func (p *Project) resolveServicePlacement(c *client.Client, sp *stackPlacement, service types.ServiceConfig, scaleOverride *int) (int, []string, error) {
-	var env clusterPlacementEnv
-	if sp != nil && sp.clustered {
-		env = clusterPlacementEnv{
-			clustered:            true,
+// servicePlacement is the desired replica count and the per-replica cluster
+// target member names of a service.
+type servicePlacement struct {
+	desired int
+	targets []string
+}
+
+// placementWarning is a warning for the caller to log, as placement has no client.
+type placementWarning struct {
+	message string
+	args    []any
+}
+
+// resolveProjectPlacement resolves the placement of every service, keyed by
+// service name. oneOff names the service run as a one-off, if any.
+func resolveProjectPlacement(sp *stackPlacement, services types.Services, scale map[string]int, oneOff string, projectAllowLocal bool) (map[string]servicePlacement, []placementWarning, error) {
+	placements := make(map[string]servicePlacement, len(services))
+	names := slices.Sorted(maps.Keys(services))
+
+	var warnings []placementWarning
+	var errs error
+
+	for _, name := range names {
+		// A one-off runs next to the stack's volumes, wherever its service goes.
+		if name == oneOff {
+			target := sp.serverName
+			if sp.existingVolumeTarget != "" {
+				target = sp.existingVolumeTarget
+			}
+
+			placements[name] = servicePlacement{desired: 1, targets: []string{target}}
+
+			continue
+		}
+
+		var scaleOverride *int
+		s, ok := scale[name]
+		if ok {
+			scaleOverride = &s
+		}
+
+		desired, targets, warnLocal, err := resolveServicePlacementEnv(clusterPlacementEnv{
+			clustered:            sp.clustered,
 			serverName:           sp.serverName,
 			networkType:          sp.networkType,
-			remotePool:           sp.serviceRemote[service.Name],
+			remotePool:           sp.serviceRemote[name],
 			stackSingleNode:      sp.stackSingleNode,
 			existingVolumeTarget: sp.existingVolumeTarget,
 			members:              sp.members,
+		}, services[name], scaleOverride, projectAllowLocal)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+
+		if warnLocal {
+			warnings = append(warnings, placementWarning{
+				"Deploying multiple replicas on a cluster with local storage; volumes and instances are member-local",
+				[]any{"service", name, "replicas", desired},
+			})
+		}
+
+		placements[name] = servicePlacement{desired: desired, targets: targets}
+	}
+
+	if errs != nil {
+		return nil, nil, errs
+	}
+
+	if !sp.clustered {
+		return placements, warnings, nil
+	}
+
+	rules := map[string]xicPlacement{}
+	for _, name := range names {
+		if name == oneOff || placements[name].desired == 0 {
+			continue
+		}
+
+		placement, err := serviceAffinity(services[name])
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+
+		if len(placement.Affinity) == 0 && len(placement.AntiAffinity) == 0 {
+			continue
+		}
+
+		if sp.stackSingleNode {
+			warnings = append(warnings, placementWarning{
+				"affinity/anti-affinity rules ignored (stack is pinned to a single node)",
+				[]any{"service", name},
+			})
+
+			continue
+		}
+
+		// Only rules whose peer has replicas place anything. The one-off is not
+		// an instance of its service, so there is nothing to follow or avoid.
+		var active xicPlacement
+		for _, rule := range placement.Affinity {
+			if rule.Service == oneOff {
+				continue
+			}
+
+			if placements[rule.Service].desired > 0 {
+				active.Affinity = append(active.Affinity, rule)
+			} else if !rule.Soft {
+				errs = errors.Join(errs, fmt.Errorf("service %q: affinity to service %q which has 0 replicas", name, rule.Service))
+			}
+		}
+
+		for _, rule := range placement.AntiAffinity {
+			if rule.Service == oneOff || placements[rule.Service].desired == 0 {
+				continue
+			}
+
+			active.AntiAffinity = append(active.AntiAffinity, rule)
+
+			_, scaled := scale[rule.Service]
+			if rule.Soft && !scaled && runsEverywhere(services[rule.Service]) {
+				warnings = append(warnings, placementWarning{
+					"soft anti-affinity to a global service has no effect (it runs on all nodes)",
+					[]any{"service", name, "global", rule.Service},
+				})
+			}
+		}
+
+		if len(active.Affinity) > 0 || len(active.AntiAffinity) > 0 {
+			rules[name] = active
 		}
 	}
 
-	desired, targets, warnLocal, err := resolveServicePlacementEnv(env, service, scaleOverride, p.ClientConfig.AllowLocalStorage)
+	if errs != nil {
+		return nil, nil, errs
+	}
+
+	err := placeByAffinity(sp, services, scale, rules, placements)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 
-	if warnLocal && c != nil {
-		c.LogWarn(
-			"Deploying multiple replicas on a cluster with local storage; volumes and instances are member-local",
-			"service", service.Name,
-			"replicas", desired,
-		)
-	}
-
-	return desired, targets, nil
+	return placements, warnings, nil
 }
 
 func resolveServicePlacementEnv(env clusterPlacementEnv, service types.ServiceConfig, scaleOverride *int, projectAllowLocal bool) (int, []string, bool, error) {

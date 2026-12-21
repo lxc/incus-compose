@@ -336,6 +336,11 @@ func (p *Project) Load(ctx context.Context, opts ...LoadOption) (*Project, error
 
 	p.Project = cp
 
+	err = validateAffinity(p.Services, p.DisabledServices)
+	if err != nil {
+		return p, err
+	}
+
 	for _, svc := range p.Services {
 		for _, port := range svc.Ports {
 			if port.Extensions == nil {
@@ -675,48 +680,36 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 
 	var errs error
 
-	var sp *stackPlacement
+	sp := &stackPlacement{}
 	if !options.noPlacement {
-		sp, err = p.resolveStackPlacement(ctx, c)
+		sp, err = p.resolveStackPlacement(ctx, c, existing)
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	var oneOffService string
+	if options.oneOff != nil {
+		oneOffService = options.oneOff.Service
+	}
+
+	// Determine the desired count and per-replica cluster targets:
+	// CLI --scale > deploy.replicas / deploy.mode: global > 1.
+	// A plain `up` reconciles to deploy.replicas in both directions, matching
+	// `docker compose up`: a manual --scale applies only to that invocation,
+	// and the next plain `up` restores replicas (scaling up or down).
+	placements, warnings, err := resolveProjectPlacement(sp, p.Services, options.Scale, oneOffService, p.ClientConfig.AllowLocalStorage)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, w := range warnings {
+		c.LogWarn(w.message, w.args...)
+	}
+
 	// Configure instances
 	for _, service := range p.Services {
-		// Determine the desired count and per-replica cluster targets:
-		// CLI --scale > deploy.replicas / deploy.mode: global > 1.
-		// A plain `up` reconciles to deploy.replicas in both directions, matching
-		// `docker compose up`: a manual --scale applies only to that invocation,
-		// and the next plain `up` restores replicas (scaling up or down).
-		var scaleOverride *int
-		s, ok := options.Scale[service.Name]
-		if ok {
-			scaleOverride = &s
-		}
-
-		var desired int
-		var targets []string
-		if options.oneOff != nil && options.oneOff.Service == service.Name {
-			desired = 1
-			if sp != nil && sp.clustered {
-				if sp.existingVolumeTarget != "" {
-					targets = []string{sp.existingVolumeTarget}
-				} else {
-					targets = []string{sp.serverName}
-				}
-			} else {
-				targets = []string{""}
-			}
-		} else {
-			var err error
-			desired, targets, err = p.resolveServicePlacement(c, sp, service, scaleOverride)
-			if err != nil {
-				errs = errors.Join(errs, err)
-				continue
-			}
-		}
+		desired, targets := placements[service.Name].desired, placements[service.Name].targets
 
 		desiredNames := make(map[string]struct{}, desired)
 		for i := 1; i <= desired; i++ {

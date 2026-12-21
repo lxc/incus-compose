@@ -358,6 +358,69 @@ services:
       mode: global
 ```
 
+### Affinity and anti-affinity
+
+On an Incus cluster, `x-incus-compose.placement` places a service relative to
+other services: `affinity` puts its replicas on members that run the named
+service, `anti-affinity` keeps them off those members. Placing a service by
+properties of the members themselves is what
+[`deploy.placement`](compose-compatibility/services.md#cluster-placement-deployplacement)
+is for; the two combine, and rules only choose among the members the
+`constraints` leave.
+
+```yaml
+services:
+  db:
+    image: docker.io/postgres:16
+  cache:
+    image: docker.io/valkey/valkey:alpine
+  app:
+    image: docker.io/nginx:alpine
+    deploy:
+      replicas: 3
+    x-incus-compose:
+      placement:
+        affinity:
+          - service: db
+        anti-affinity:
+          - service: cache
+            soft: true
+```
+
+| Rule            | Hard (default)                                                    | `soft: true`                                           |
+| --------------- | ----------------------------------------------------------------- | ------------------------------------------------------ |
+| `affinity`      | Every replica runs on a member running the service, or `up` fails | Members running the service first, then the others     |
+| `anti-affinity` | No replica runs on a member running the service, or `up` fails    | Members not running the service first, then the others |
+
+- Replicas are spread round-robin over the resulting members. With several
+  `affinity` rules, a member has to run all of the named services.
+- Soft rules only order the members: `affinity` counts before `anti-affinity`,
+  and an earlier rule before a later one.
+- Hard `anti-affinity` wins over `affinity`: when the two leave no member, `up`
+  fails.
+- Services are placed in the order of their rules, which is independent of
+  `depends_on`. A service that others name is placed first, without looking
+  ahead at what they need; pin it with `constraints` when they are constrained.
+- A named service that already runs is followed to, or avoided at, the member it
+  runs on. Rules apply when an instance is created, which changing a service's
+  rules does on the next `up`; otherwise nothing moves a running one.
+- A named service running on a member its own `constraints` no longer allow is
+  taken to be on the member it would be recreated on. Changing the constraints
+  recreates it there on the next `up`; after changing a cluster member's labels,
+  groups or roles instead, run `up --recreate`.
+- Hard `affinity` to a service with 0 replicas fails, a soft one has no effect.
+- A `mode: global` service with hard rules of its own runs one replica on each
+  member they leave.
+- Hard `anti-affinity` to a `mode: global` service without `constraints` is
+  rejected, since it runs on every member. A soft one logs a warning.
+- Rules that name an unknown service or the service itself, and `affinity` that
+  forms a cycle, are rejected when the compose file is loaded.
+
+A stack that uses a `bridge` network or a member-local storage pool is pinned to
+one member; its rules are ignored with a warning. On a standalone server they
+have no effect. A [`run`](cli-reference/exec-run-and-cp.md) one-off ignores the
+rules of its service.
+
 ### Backup
 
 Configure `incus-compose backup` with the top-level `x-incus-compose.backup`
