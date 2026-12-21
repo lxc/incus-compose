@@ -32,6 +32,7 @@ jobs:
           - name: custom
           - name: lts
           - name: daily
+          - name: cluster
     runs-on:
       - incus
       - ${{ matrix.name }}
@@ -49,6 +50,7 @@ jobs:
       INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT: "5m"
       INCUS_COMPOSE_UP_TIMEOUT: "5m"
       INCUS_COMPOSE_DOWN_TIMEOUT: "2m"
+      INCUS_COMPOSE_ALLOW_LOCAL_STORAGE: "1"
     steps:
       - uses: actions/checkout@v7
         with:
