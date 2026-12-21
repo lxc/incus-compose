@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -141,6 +142,51 @@ func down(ctx context.Context, p *project.Project, c *client.Client, args downAr
 		c.LogWarn("Getting resources", "error", err)
 	}
 
+	// An old tag leaves the image an instance ran behind the compose-file
+	// ones. Delete no-ops on an unensured image and Ensure without create
+	// only reads, so each is fetched by the alias the instance carries
+	// before joining the stack.
+	if args.Images && !args.Project && c.IncusProject() != incusApi.ProjectDefaultName && c.FeaturesImages() {
+		var images []client.Resource
+		for _, r := range stack.All() {
+			inst, ok := r.(*client.Instance)
+			if !ok {
+				continue
+			}
+
+			info := inst.State().IncusInstance
+			if info == nil {
+				continue
+			}
+
+			alias := info.Config["user.image_alias"]
+			if alias == "" {
+				continue
+			}
+
+			res, err := c.Resource(client.KindImage, alias, &client.ImageConfig{})
+			if err != nil {
+				c.LogWarn("Preparing instance image", "image", alias, "error", err)
+				continue
+			}
+
+			img, ok := res.(*client.Image)
+			if !ok {
+				continue
+			}
+
+			err = img.Ensure(ctx)
+			if err != nil {
+				c.LogWarn("Reading instance image", "image", alias, "error", err)
+				continue
+			}
+
+			images = append(images, img)
+		}
+
+		stack.Add(images...)
+	}
+
 	runOpts := []client.Option{
 		client.OptionForce(),
 		client.OptionTimeout(args.Timeout),
@@ -218,7 +264,7 @@ func newDownCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:    "rmi",
-				Usage:   `Remove images used by services. "local" for known images - all is currently the same as "local".`,
+				Usage:   `Remove images used by services, including the ones instances ran. "local" for known images - all is currently the same as "local".`,
 				Sources: cli.EnvVars("INCUS_COMPOSE_DOWN_RMI"),
 				Validator: func(v string) error {
 					if v == "" || v == "local" || v == "all" {
@@ -230,7 +276,7 @@ func newDownCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:    "images",
-				Usage:   `Remove known images from the project.`,
+				Usage:   `Remove known images from the project, including the ones instances ran.`,
 				Sources: cli.EnvVars("INCUS_COMPOSE_DOWN_IMAGES"),
 			},
 			&cli.DurationFlag{

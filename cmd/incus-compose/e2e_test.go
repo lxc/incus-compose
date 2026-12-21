@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -904,6 +905,53 @@ func TestE2EDownImages(t *testing.T) {
 	require.Error(t, client.RunAction(ctx, r, client.ActionEnsure), "image should be removed by down --images")
 }
 
+// TestE2EDownImagesRemovesInstanceImage verifies down --images also removes
+// the image an instance ran once the compose file has moved to another tag:
+// no compose-file resource names the old image anymore, only the instance's
+// user.image_alias does.
+func TestE2EDownImagesRemovesInstanceImage(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  web:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	// The compose file moves on while the instance keeps running the old
+	// tag; no up in between, so nothing recreates it.
+	err = os.WriteFile(compose, []byte(`services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    x-incus:
+      oci.entrypoint: sh
+`), 0o644)
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--images")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	_, _, err = conn.GetImageAlias(ctx, c.IncusProject(), "docker.io/library/busybox:1.36-glibc", nil)
+	require.Error(t, err, "the image the instance ran must be removed by down --images")
+}
+
 func TestE2EUpDownWithVolume(t *testing.T) {
 	t.Parallel()
 	testlib.SkipE2E(t)
@@ -1046,11 +1094,21 @@ func TestE2EUpRecreatesOnImageChange(t *testing.T) {
 	assert.NotEqual(t, created, inst.Config["volatile.base_image"], "the new image must reach the instance without a pull policy")
 	assert.Equal(t, "Running", inst.Status)
 
+	// The recreate above deleted the old image as dangling (features.images
+	// defaults to on). Re-pull it so the alias move below has a target; the
+	// tag is immutable so the fingerprint is the same.
+	runE2ETests(ctx, t, pn, []e2eTest{
+		{
+			name: "re-pull the old image",
+			args: []string{"-f", oldCompose, "pull"},
+		},
+	})
+
 	tag := "docker.io/library/busybox:1.37-glibc"
 
 	// Stands in for a registry tag moving, which a test cannot do: the project
 	// holds the tag on an older image than the registry, and the instance runs
-	// it. The 1.36 image is still in the project under its own tag.
+	// it.
 	_, _, err = conn.RawQuery(ctx, http.MethodPut,
 		"/1.0/images/aliases/"+url.PathEscape(tag)+"?project="+url.QueryEscape(c.IncusProject()),
 		incusApi.ImageAliasesEntryPut{Target: created}, "")
@@ -1102,6 +1160,132 @@ func TestE2EUpRecreatesOnImageChange(t *testing.T) {
 	inst, _, err = conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
 	require.NoError(t, err)
 	assert.Equal(t, alias.Target, inst.Config["volatile.base_image"], "an unchanged image must not recreate")
+}
+
+// TestE2EUpRecreateRemovesOldImage verifies a recreate on a config-hash
+// change removes the image the stale instance ran, not just the instance.
+func TestE2EUpRecreateRemovesOldImage(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  web:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	inst, _, err := conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+	created := inst.Config["volatile.base_image"]
+	require.NotEmpty(t, created)
+
+	// A new tag changes the service hash, so the next up recreates.
+	err = os.WriteFile(compose, []byte(`services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    x-incus:
+      oci.entrypoint: sh
+`), 0o644)
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	inst, _, err = conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+	require.NotEqual(t, created, inst.Config["volatile.base_image"])
+
+	_, _, err = conn.GetImageAlias(ctx, c.IncusProject(), "docker.io/library/busybox:1.36-glibc", nil)
+	require.Error(t, err, "the image the stale instance ran must be removed by the recreate")
+}
+
+// TestE2EUpRecreateKeepsMovedAliasImage verifies the recreate leaves the image
+// a moved alias points at alone: the alias may already name the new image
+// while the stale instance still runs the old one, and Delete removes
+// whatever the alias points at now.
+func TestE2EUpRecreateKeepsMovedAliasImage(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  web:
+    image: docker.io/library/busybox:1.36-glibc
+    x-incus:
+      oci.entrypoint: sh
+`,
+		"compose-new.yaml": `services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    x-incus:
+      oci.entrypoint: sh
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+	newCompose := filepath.Join(dir, "compose-new.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	inst, _, err := conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+	created := inst.Config["volatile.base_image"]
+	require.NotEmpty(t, created)
+
+	// Put the other tag's image in the project, then move the running tag's
+	// alias onto it: the instance still runs the old fingerprint while the
+	// alias already names the new image.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", newCompose, "pull")
+	require.NoError(t, err)
+
+	moved, _, err := conn.GetImageAlias(ctx, c.IncusProject(), "docker.io/library/busybox:1.37-glibc", nil)
+	require.NoError(t, err)
+
+	tag := "docker.io/library/busybox:1.36-glibc"
+	_, _, err = conn.RawQuery(ctx, http.MethodPut,
+		"/1.0/images/aliases/"+url.PathEscape(tag)+"?project="+url.QueryEscape(c.IncusProject()),
+		incusApi.ImageAliasesEntryPut{Target: moved.Target}, "")
+	require.NoError(t, err)
+
+	// The hash key out, so the moved image is the only reason to recreate.
+	err = conn.PatchInstanceConfig(ctx, c.IncusProject(), "web-1", map[string]string{client.ConfigHashKey: ""})
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	alias, _, err := conn.GetImageAlias(ctx, c.IncusProject(), tag, nil)
+	require.NoError(t, err)
+	require.Equal(t, moved.Target, alias.Target, "the recreate must not remove the image the moved alias points at")
+
+	inst, _, err = conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+	require.NoError(t, err)
+	require.Equal(t, moved.Target, inst.Config["volatile.base_image"])
 }
 
 // upOnImageOverride brings compose up, then does what an updater does: stops

@@ -111,26 +111,28 @@ incus-compose does not write the two keys.
 
 ## down
 
-Stop and remove containers. Per-project image copies are removed too; volumes
-and the image cache are kept. Use `--volumes` to also delete volumes while
-keeping the project, or `--project` to remove everything (project and volumes).
+Stop and remove containers. Volumes and the image cache are kept. `--images` (or
+`--rmi`) also removes the per-project image copies - including the image each
+removed instance ran, which an old tag can leave behind. Use `--volumes` to also
+delete volumes while keeping the project, or `--project` to remove everything
+(project and volumes).
 
 ```
 incus-compose down [SERVICE...]
 ```
 
-| Option               | Description                                                              |
-| -------------------- | ------------------------------------------------------------------------ |
-| `--project`          | Remove the project (and its volumes)                                     |
-| `--volumes`          | Also delete volumes, but keep the project                                |
-| `--rmi`              | Remove images used by services: `local` or `all` (docker compose compat) |
-| `--images`           | Remove known images from the project (equivalent to `--rmi local`)       |
-| `--timeout`          | Stop timeout (default: 10s)                                              |
-| `--no-deps`          | Don't stop linked services (depends_on)                                  |
-| `--no-networks`      | Don't touch networks                                                     |
-| `--external-healthd` | Use an existing (unmanaged) healthd; don't look one up                   |
-| `--no-healthd`       | Don't stop/remove healthd sidecar                                        |
-| `--no-dns`           | Don't stop/remove dns sidecar (project-scoped)                           |
+| Option               | Description                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `--project`          | Remove the project (and its volumes)                                                                  |
+| `--volumes`          | Also delete volumes, but keep the project                                                             |
+| `--rmi`              | Remove service images, including ones removed instances ran: `local` or `all` (docker compose compat) |
+| `--images`           | Remove known project images, including ones removed instances ran (`--rmi local`)                     |
+| `--timeout`          | Stop timeout (default: 10s)                                                                           |
+| `--no-deps`          | Don't stop linked services (depends_on)                                                               |
+| `--no-networks`      | Don't touch networks                                                                                  |
+| `--external-healthd` | Use an existing (unmanaged) healthd; don't look one up                                                |
+| `--no-healthd`       | Don't stop/remove healthd sidecar                                                                     |
+| `--no-dns`           | Don't stop/remove dns sidecar (project-scoped)                                                        |
 
 An instance takes its own volumes down with it, so `--volumes` reaches the ones
 [an image declared](../compose-compatibility/volumes.md#image-volumes) as well.
