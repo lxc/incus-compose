@@ -97,6 +97,11 @@ ic-healthd never restarts one.
 Ports are dropped unless `-p` or `-P` is given, because a proxy device would
 fight the running service for the same listener.
 
+On a cluster the one-off ignores the service's `deploy.placement` and
+[affinity rules](../extras.md#affinity-and-anti-affinity). It runs on the member
+incus-compose is connected to, or, when the stack is pinned to one member, on
+the one holding its existing volumes.
+
 ### How the exit code is obtained
 
 Incus reports no exit status for an instance that stopped, and `incus exec`

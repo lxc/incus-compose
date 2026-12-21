@@ -57,7 +57,21 @@ form.
   scaled up with `up --scale` starts and stops every replica instead of the
   extra ones being reconciled away as surplus. (by @jochumdev)
 
+- `deploy.placement.constraints` accepts `node.architecture` and
+  `node.description`. (by @jochumdev and @tallica)
+
+- On a cluster, `x-incus-compose.placement.affinity` / `anti-affinity` place a
+  service on, or away from, the members running another service; `soft: true`
+  turns a rule into a preference. See
+  [Extras](https://incus-compose.org/extras#affinity-and-anti-affinity). (by
+  @jochumdev and @tallica, #274)
+
 ### Changed
+
+- **Breaking:** `node.labels.<key>` in `deploy.placement` now reads
+  `user.label.<key>` from the cluster member instead of `user.<key>`, like
+  labels everywhere else. Set existing ones again:
+  `incus cluster set node1 user.label.disk=ssd`. (by @jochumdev and @tallica)
 
 - `ps`, `list`, `ls`, `backup list` and `backup verify` render their tables as
   boxes with merged leading columns, like `incus list`, and accept

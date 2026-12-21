@@ -22,8 +22,8 @@ func testClusterMembers() []incusApi.ClusterMember {
 				Groups:        []string{"default", "web"},
 				FailureDomain: "az1",
 				Config: map[string]string{
-					"user.disk": "ssd",
-					"user.tier": "frontend",
+					"user.label.disk": "ssd",
+					"user.label.tier": "frontend",
 				},
 			},
 		},
@@ -36,8 +36,8 @@ func testClusterMembers() []incusApi.ClusterMember {
 				Groups:        []string{"default", "web"},
 				FailureDomain: "az1",
 				Config: map[string]string{
-					"user.disk": "hdd",
-					"user.tier": "backend",
+					"user.label.disk": "hdd",
+					"user.label.tier": "backend",
 				},
 			},
 		},
@@ -49,9 +49,10 @@ func testClusterMembers() []incusApi.ClusterMember {
 				Roles:         []string{"worker"},
 				Groups:        []string{"default", "compute"},
 				FailureDomain: "az2",
+				Description:   "rack 7",
 				Config: map[string]string{
-					"user.disk": "ssd",
-					"user.tier": "backend",
+					"user.label.disk": "ssd",
+					"user.label.tier": "backend",
 				},
 			},
 		},
@@ -129,6 +130,34 @@ func TestFilterClusterMembers(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, "node3", got[0].ServerName)
+	})
+
+	t.Run("node.architecture and node.description", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := filterClusterMembers(members, []string{"node.architecture == aarch64"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "node3", got[0].ServerName)
+
+		got, err = filterClusterMembers(members, []string{"node.description != rack 7"})
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Equal(t, "node1", got[0].ServerName)
+		assert.Equal(t, "node2", got[1].ServerName)
+	})
+
+	t.Run("node.labels ignores other user keys", func(t *testing.T) {
+		t.Parallel()
+
+		plain := []incusApi.ClusterMember{{
+			ServerName:       "node1",
+			ClusterMemberPut: incusApi.ClusterMemberPut{Config: map[string]string{"user.disk": "ssd"}},
+		}}
+
+		got, err := filterClusterMembers(plain, []string{"node.labels.disk == ssd"})
+		require.NoError(t, err)
+		assert.Empty(t, got)
 	})
 
 	t.Run("invalid constraint", func(t *testing.T) {
