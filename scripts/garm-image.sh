@@ -689,6 +689,11 @@ if [ -n "${https_host}" ]; then
         echo "Warning: could not add the local-https remote" >&2
     fi
 fi
+
+# Let the daemon settle before cloud-final starts the GARM runner: without
+# this the runner sometimes comes up while incus is still settling and the
+# job's first incus commands fail.
+sleep 5
 RUNNER_GROUP_EOF
 
 chmod 755 /usr/local/sbin/runner-incus-group
