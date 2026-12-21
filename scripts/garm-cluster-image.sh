@@ -9,7 +9,9 @@ set -euo pipefail
 # management Incus daemon (L1), which launches three node containers (L2) from
 # the ovn-cluster image; those three form the OVN DB + Incus cluster. CI jobs
 # running on the runner talk to the cluster through the L2 node addresses on
-# the L1 internal network. When the ephemeral runner is destroyed, the cluster
+# the L1 internal network, or through the runner user's local-https remote,
+# which cluster-up points at the bootstrap node. When the ephemeral runner is
+# destroyed, the cluster
 # dies with it - nothing leaks onto the host.
 #
 # The nesting chain:
@@ -432,6 +434,17 @@ if [[ -f "${runner_home}/.config/incus/client.crt" ]]; then
         incus exec "${name}" -- incus config trust add-certificate /root/client.crt --restricted=false 2>/dev/null || true
         incus exec "${name}" -- rm -f /root/client.crt
     done
+
+    # The local-https remote for jobs that ask for it through INCUS_REMOTE -
+    # the CI workflows run with it set - pointing at the cluster's bootstrap
+    # node. This is the role the nested daemon's gateway plays in the
+    # standalone runner images. Removed and re-added on every boot because
+    # the client caches the server's certificate under the remote's name.
+    # --accept-certificate because the prompt cannot be answered from a unit.
+    if ! su -l runner -c "incus remote remove local-https >/dev/null 2>&1 || true;
+        incus remote add local-https 'https://${NODE_IPS[0]}:8443' --accept-certificate"; then
+        log "warning: could not add the local-https remote"
+    fi
 fi
 
 # --- Ready --------------------------------------------------------------------
@@ -684,3 +697,4 @@ rm -f "${NODE_TARBALL}"
 step "Done: ${ALIAS}"
 step "Launch one container from it and the cluster boots inside itself."
 step "CI jobs wait for /etc/cluster-ready, then reach nodes at 10.201.0.11-13."
+step "The runner user's local-https remote points at the bootstrap node."
