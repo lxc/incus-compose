@@ -82,6 +82,11 @@ form.
 
 ### Fixed
 
+- An instance on a network that serves IPv4, whose IPv6 address arrives before
+  its DHCPv4 lease, is now read again until the IPv4 lease lands, so consumers
+  such as incus-templated and ic-dns see it. A guest holding only IPv6 on such a
+  network is re-read every 5 s, as one with no address already is. (by @tallica)
+
 - `--ansi always` now forces color output instead of disabling it; the flag's
   `always` case was inverted and behaved like `never`. (by @jochumdev)
 

@@ -581,17 +581,25 @@ func (s *state) networkInstances(project, name string) iter.Seq[subject] {
 	}
 }
 
-// addressed reports whether the instance holds an address anywhere. A NIC that
-// is up before its lease keys a network with nothing on it, so where it sits
-// does not say on its own.
-func addressed(i *iutil.Instance) bool {
+// settled reports whether the instance holds an address anywhere, and an IPv4
+// address on every NIC whose network serves IPv4. A NIC that is up before its
+// lease keys a network with nothing on it, so where it sits does not say on its
+// own; and on a dual-stack network the SLAAC address lands before the DHCPv4
+// lease, which is the one consumers place an instance by. IPv4 alone is asked
+// for, as the poll in incusReader does: a guest may never take a global IPv6.
+func settled(i *iutil.Instance) bool {
+	addressed := false
+
 	for iface := range i.Interfaces() {
-		if len(iface.IPv4()) > 0 || len(iface.IPv6()) > 0 {
-			return true
+		v4 := len(iface.IPv4()) > 0
+		if !v4 && i.Network(iutil.NetworkKey(iface.Project(), iface.Network())).IPv4() != "" {
+			return false
 		}
+
+		addressed = addressed || v4 || len(iface.IPv6()) > 0
 	}
 
-	return false
+	return addressed
 }
 
 // on reports whether one instance sits on the named network. Both halves are
