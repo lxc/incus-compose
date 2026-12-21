@@ -189,7 +189,7 @@ fi
 echo "==> Installing the base packages"
 apt-get update -q
 # gcc: the test recipes build with -race, which requires cgo.
-apt-get install -y -q curl gpg ca-certificates git gcc podman jq shellcheck sudo pigz
+apt-get install -y -q curl gpg ca-certificates git gcc podman jq shellcheck sudo pigz isc-dhcp-client
 
 if [[ "${OVN}" == "true" ]]; then
     echo "==> Installing OVN"
@@ -312,70 +312,12 @@ if [[ -n "${NESTED_BRIDGE}" ]]; then
 
     echo "==> Preparing the unmanaged bridge ${NESTED_BRIDGE}"
 
-    # The networkd files are written at boot, not here: the bridge takes eth0's
-    # MAC over, and the builder's eth0 MAC is not the instance's. Baked into
-    # the image it would be shared by every runner built from it, and the
-    # bridge - the only thing this variant adds - would collide on the network
-    # it is plugged into before the runner ever called home.
-    cat >/usr/local/sbin/incus-bridge-netdev <<'BRIDGE_FILES_EOF'
-#!/bin/sh
-set -eu
-
-bridge="__BRIDGE__"
-orig_mac="$(cat /sys/class/net/eth0/address)"
-
-cat >"/etc/systemd/network/10-${bridge}.netdev" <<NETDEV_EOF
-[NetDev]
-Name=${bridge}
-Kind=bridge
-MACAddress=${orig_mac}
-NETDEV_EOF
-
-cat >/etc/systemd/network/eth0.network <<ETH_EOF
-[Match]
-Name=eth0
-
-[Network]
-Bridge=${bridge}
-ETH_EOF
-
-cat >"/etc/systemd/network/20-${bridge}.network" <<BR_EOF
-[Match]
-Name=${bridge}
-
-[Network]
-DHCP=true
-
-[DHCPv4]
-UseDomains=true
-UseMTU=true
-
-[DHCP]
-ClientIdentifier=mac
-BR_EOF
-BRIDGE_FILES_EOF
-
-    sed -i "s|__BRIDGE__|${NESTED_BRIDGE}|g" /usr/local/sbin/incus-bridge-netdev
-    chmod 755 /usr/local/sbin/incus-bridge-netdev
-
-    cat >/etc/systemd/system/incus-bridge-netdev.service <<UNIT_EOF
-[Unit]
-Description=Write the networkd configuration for ${NESTED_BRIDGE}
-DefaultDependencies=no
-After=local-fs.target
-Before=systemd-networkd.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/local/sbin/incus-bridge-netdev
-
-[Install]
-WantedBy=sysinit.target
-UNIT_EOF
-
-    systemctl enable incus-bridge-netdev.service
-
+    # The bridge is created and configured entirely by incus-bridge at boot:
+    # it takes eth0's MAC over, and the builder's eth0 MAC is not the
+    # instance's. Baked into the image it would be shared by every runner
+    # built from it, and the bridge would collide on the network it is
+    # plugged into before the runner ever called home. No networkd config
+    # files: a single manager avoids conflicts on restart.
     cat >/usr/local/sbin/incus-bridge <<'BRIDGE_EOF'
 #!/bin/sh
 set -eu
@@ -418,8 +360,9 @@ done
 
 log "eth0 (${mac}) is a port of ${bridge}"
 
-# DHCP belongs to the bridge now, which networkd only picks up on a reload.
-systemctl restart systemd-networkd || networkctl reload || true
+# DHCP on the bridge itself: the address the nested daemon and the
+# local-https remote bind to.
+dhclient -v "${bridge}"
 BRIDGE_EOF
 
     sed -i "s|__BRIDGE__|${NESTED_BRIDGE}|g" /usr/local/sbin/incus-bridge
@@ -428,8 +371,7 @@ BRIDGE_EOF
     cat >/etc/systemd/system/incus-bridge.service <<UNIT_EOF
 [Unit]
 Description=Attach eth0 to the unmanaged bridge ${NESTED_BRIDGE}
-Wants=incus-bridge-netdev.service
-After=incus-bridge-netdev.service systemd-networkd.service
+After=systemd-networkd.service
 Before=incus-preseed.service
 
 [Service]
