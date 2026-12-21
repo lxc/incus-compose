@@ -81,6 +81,11 @@ type fixture struct {
 	// address, which is what one reads between its start and its DHCP lease.
 	leaseless bool
 
+	// v6only answers every instance read with eth0 holding a global IPv6
+	// address alone, which is what a dual-stack guest reads between its SLAAC
+	// address and its DHCPv4 lease.
+	v6only bool
+
 	// gate holds every read until it is closed, so a test can decide when a
 	// read lands and in which order.
 	gate chan struct{}
@@ -332,7 +337,7 @@ func (h *fixture) answer(
 ) (*incusapi.Instance, *incusapi.InstanceState, error) {
 	h.mu.Lock()
 	h.reads[project+"/"+name]++
-	gate, failWith, leaseless, tag, noNIC, nic := h.gate, h.err, h.leaseless, h.tag, h.noNIC, h.nic
+	gate, failWith, leaseless, v6only, tag, noNIC, nic := h.gate, h.err, h.leaseless, h.v6only, h.tag, h.noNIC, h.nic
 	own := maps.Clone(h.own)
 	h.mu.Unlock()
 
@@ -371,6 +376,15 @@ func (h *fixture) answer(
 	state := testlib.NewInstanceState(0, 0)
 	if leaseless {
 		state.Network["eth0"] = incusapi.InstanceStateNetwork{Type: "broadcast"}
+	}
+
+	if v6only {
+		state.Network["eth0"] = incusapi.InstanceStateNetwork{
+			Type: "broadcast",
+			Addresses: []incusapi.InstanceStateNetworkAddress{
+				{Family: "inet6", Address: "fd42::10", Netmask: "64", Scope: "global"},
+			},
+		}
 	}
 
 	return &inst, state, nil
@@ -952,6 +966,90 @@ func TestVMWithoutAgentDoesNotRetry(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	assert.Equal(t, before+1, h.readsOf("p", testlib.InstanceName(0)), "a VM without an agent was retried")
+}
+
+// TestIPv6FirstInstanceIsReadUntilIPv4: on a dual-stack network the guest holds
+// its SLAAC address before its DHCPv4 lease. Consumers place an instance by its
+// IPv4, so an IPv6 address alone must not settle it on a network serving IPv4.
+func TestIPv6FirstInstanceIsReadUntilIPv4(t *testing.T) {
+	t.Parallel()
+
+	h := seeded(t, 1, 1)
+
+	h.mu.Lock()
+	h.v6only = true
+	h.mu.Unlock()
+
+	h.send(incusapi.EventLifecycleInstanceStarted, "p", testlib.InstanceName(0))
+
+	first := h.next()
+	require.NoError(t, first.Err())
+
+	h.mu.Lock()
+	h.v6only = false
+	h.mu.Unlock()
+
+	deadline := time.After(5 * time.Second)
+
+	for {
+		select {
+		case ev := <-h.out:
+			for iface := range ev.Instance().Interfaces() {
+				if len(iface.IPv4()) > 0 {
+					return
+				}
+			}
+
+		case <-deadline:
+			t.Fatalf("no event carried the IPv4 lease; reads=%d", h.readsOf("p", testlib.InstanceName(0)))
+		}
+	}
+}
+
+// TestIPv4HoldingInstanceSettles: the settle rule asks for IPv4 only where it
+// is missing, so an instance that holds one is not read again.
+func TestIPv4HoldingInstanceSettles(t *testing.T) {
+	t.Parallel()
+
+	h := seeded(t, 1, 1)
+
+	before := h.readsOf("p", testlib.InstanceName(0))
+
+	h.send(incusapi.EventLifecycleInstanceStarted, "p", testlib.InstanceName(0))
+
+	require.NoError(t, h.next().Err())
+
+	assert.Never(t, func() bool { return h.readsOf("p", testlib.InstanceName(0)) > before+1 },
+		2*retryDelay, 20*time.Millisecond, "an instance holding IPv4 was read again")
+}
+
+// TestIPv6OnlyNetworkSettlesWithIPv6: a network serving no IPv4 asks for none,
+// so an IPv6 address is all its instance will ever hold.
+func TestIPv6OnlyNetworkSettlesWithIPv6(t *testing.T) {
+	t.Parallel()
+
+	h := newFixture(t)
+
+	h.mu.Lock()
+	h.v6only = true
+	h.mu.Unlock()
+
+	fleet := testlib.NewProject("p", 1, 1)
+	fleet.Project.Config[iutil.FeaturesNetworks] = "true"
+	fleet.Networks[0].Config["ipv4.address"] = "none"
+	fleet.Networks[0].Config["ipv6.address"] = "fd42::1/64"
+
+	h.setFleet(fleet)
+	h.collect(3)
+
+	before := h.readsOf("p", testlib.InstanceName(0))
+
+	h.send(incusapi.EventLifecycleInstanceStarted, "p", testlib.InstanceName(0))
+
+	require.NoError(t, h.next().Err())
+
+	assert.Never(t, func() bool { return h.readsOf("p", testlib.InstanceName(0)) > before+1 },
+		2*retryDelay, 20*time.Millisecond, "an instance on an IPv6-only network was read again")
 }
 
 // TestInstanceFilter ensures only instances matching the Instance filter option

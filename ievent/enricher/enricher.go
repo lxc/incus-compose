@@ -799,8 +799,8 @@ func (p *Plugin) patchState(
 		return nil, false
 	}
 
-	// No lease yet, or a state read that could not be made.
-	if i.Running() && !addressed(i) {
+	// No lease yet, only part of one, or a state read that could not be made.
+	if i.Running() && !settled(i) {
 		if isVMWithoutAgent(inst, instanceState) {
 			p.retries.done(project, name)
 

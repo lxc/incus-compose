@@ -108,7 +108,7 @@ func hasNICDevices(inst *incusapi.Instance) bool {
 }
 
 // hasAddresses reports whether any non-loopback interface in the instance state
-// has acquired at least one global IP address.
+// has acquired at least one global IPv4 address.
 func hasAddresses(state *incusapi.InstanceState) bool {
 	if state == nil {
 		return false
