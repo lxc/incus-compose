@@ -528,6 +528,8 @@ func parsePlacementConstraint(raw string) (placementConstraint, error) {
 			lhs == "node.role",
 			lhs == "node.group",
 			lhs == "node.failure_domain",
+			lhs == "node.architecture",
+			lhs == "node.description",
 			strings.HasPrefix(lhs, "node.labels."):
 			return placementConstraint{key: lhs, op: op, value: rhs}, nil
 		default:
@@ -550,9 +552,13 @@ func (c placementConstraint) matches(m incusApi.ClusterMember) bool {
 		match = slices.Contains(m.Groups, c.value)
 	case c.key == "node.failure_domain":
 		match = m.FailureDomain == c.value
+	case c.key == "node.architecture":
+		match = m.Architecture == c.value
+	case c.key == "node.description":
+		match = m.Description == c.value
 	case strings.HasPrefix(c.key, "node.labels."):
 		labelKey := strings.TrimPrefix(c.key, "node.labels.")
-		match = m.Config["user."+labelKey] == c.value
+		match = m.Config["user.label."+labelKey] == c.value
 	}
 
 	if c.op == "!=" {
@@ -630,7 +636,7 @@ func memberSpreadValue(m incusApi.ClusterMember, spreadKey string) string {
 		return ""
 	case strings.HasPrefix(spreadKey, "node.labels."):
 		labelKey := strings.TrimPrefix(spreadKey, "node.labels.")
-		return m.Config["user."+labelKey]
+		return m.Config["user.label."+labelKey]
 	default:
 		return m.ServerName
 	}

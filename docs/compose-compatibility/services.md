@@ -321,7 +321,11 @@ assigned to online cluster members (`Status == "Online"` and not evacuated):
   - `node.role` -> `member.Roles`
   - `node.group` -> `member.Groups`
   - `node.failure_domain` -> `member.FailureDomain`
-  - `node.labels.<key>` -> `member.Config["user."+<key>]`
+  - `node.architecture` -> `member.Architecture`, in Incus terms (`x86_64`,
+    `aarch64`)
+  - `node.description` -> `member.Description`
+  - `node.labels.<key>` -> `member.Config["user.label."+<key>]`, set with
+    `incus cluster set <member> user.label.<key>=<value>`
 - **`preferences`**: orders candidate members by spreading across buckets in the
   listed order (`spread: node.failure_domain`, `spread: node.labels.<key>`, or
   `spread: node.hostname`).
