@@ -191,6 +191,11 @@ func (c *Client) FeaturesNetworks() bool {
 	return c.projectConfig["features.networks"] == "true"
 }
 
+// FeaturesImages reports whether the project has features.images enabled.
+func (c *Client) FeaturesImages() bool {
+	return c.projectConfig["features.images"] == "true"
+}
+
 // NetworkType reports the default network type for the project ("ovn" or "bridge").
 func (c *Client) NetworkType() string {
 	if c.FeaturesNetworks() {

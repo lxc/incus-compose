@@ -858,8 +858,72 @@ func recreateStaleInstances(ctx context.Context, p *project.Project, c *client.C
 			return nil, nil, errLogged.Wrap(err)
 		}
 
+		// The image the stale instance ran goes with it. Delete removes what
+		// the alias points at now, which a pull may already have moved to the
+		// new image, so take it only when the target is still the one this
+		// instance ran. Ensure without create only reads, and Delete no-ops
+		// on an image that was never ensured.
+		var oldImages []client.Resource
+		if c.IncusProject() != incusApi.ProjectDefaultName && c.FeaturesImages() {
+			for _, r := range batch.instances {
+				inst, ok := r.(*client.Instance)
+				if !ok {
+					continue
+				}
+
+				info := inst.State().IncusInstance
+				if info == nil {
+					continue
+				}
+
+				alias := info.Config["user.image_alias"]
+				base := info.Config["volatile.base_image"]
+				if alias == "" || base == "" {
+					continue
+				}
+
+				res, err := c.Resource(client.KindImage, alias, &client.ImageConfig{})
+				if err != nil {
+					c.LogWarn("Preparing the replaced image", "image", alias, "error", err)
+					continue
+				}
+
+				img, ok := res.(*client.Image)
+				if !ok {
+					continue
+				}
+
+				// Not old when the recreate runs the same image again: the
+				// ensure after the delete needs it ensured, and deleting it
+				// would break the recreate. An override in force is what the
+				// instance runs instead of its service's image.
+				willRun := inst.Config.Image
+				if ov, ok := overrides[inst.IncusName()]; ok {
+					willRun = ov
+				}
+
+				cur, err := c.Resource(client.KindImage, willRun, nil)
+				if err != nil || cur.IncusName() == img.IncusName() {
+					continue
+				}
+
+				err = img.Ensure(ctx)
+				if err != nil {
+					c.LogWarn("Reading the replaced image", "image", alias, "error", err)
+					continue
+				}
+
+				if img.State().IncusAlias == nil || img.State().IncusAlias.Target != base {
+					continue
+				}
+
+				oldImages = append(oldImages, img)
+			}
+		}
+
 		downStack := client.NewStack(c, client.StackSortDescending(), client.StackWorkers(args.Workers))
 		downStack.Add(batch.instances...)
+		downStack.Add(oldImages...)
 
 		err = downStack.ForAction(client.ActionStop).Run(ctx, client.ActionStop, client.OptionTimeout(args.Timeout))
 		if err != nil {

@@ -85,6 +85,12 @@ form.
 - `--ansi always` now forces color output instead of disabling it; the flag's
   `always` case was inverted and behaved like `never`. (by @jochumdev)
 
+- `down --images` and `up` recreates now also remove the image a deleted
+  instance ran, named by its `user.image_alias` config key, not only the images
+  the compose file names - an old tag no longer dangles in the project. A
+  recreate leaves the image alone when it runs the same one again or when a pull
+  already moved its alias to the new image. (#316)
+
 - `up` now waits for the `/ready` endpoint of every sidecar it brings up
   (`ic-healthd`, `ic-dns`) before creating the project's instances. With
   `--no-healthd` the sidecar images' `HEALTHCHECK` is never executed by a
