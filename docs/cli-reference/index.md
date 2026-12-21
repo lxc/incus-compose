@@ -49,7 +49,6 @@ also be set via an environment variable - see
 | `--global-project`          | Incus project holding the locks, the tools volume and the global-scope sidecars (default: `incus-compose`); give each tenant of a shared server its own |
 | `--storage-pool`            | Default storage pool for volumes (default: `detect` for auto-detection)                                                                                 |
 | `--allow-remote-mounts`     | Allow pass-through bind mounts on a remote Incus server (since v1.3.5)                                                                                  |
-| `--allow-local-storage`     | Allow multi-replica or global deployment on an Incus cluster without a remote/shared storage pool                                                       |
 | `--workers`                 | Number of concurrent workers (default: `4`)                                                                                                             |
 | `--debug`                   | Debug logging                                                                                                                                           |
 

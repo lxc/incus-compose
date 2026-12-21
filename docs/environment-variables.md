@@ -165,7 +165,6 @@ destructive or a no-op instead of just changing cosmetic output:
 | `INCUS_COMPOSE_GLOBAL_PROJECT`      | `--global-project`      | Incus project holding the locks, the tools volume and the global-scope sidecars (default: `incus-compose`), see [CLI Reference](cli-reference/index.md#global-options)                                                      |
 | `INCUS_COMPOSE_STORAGE_POOL`        | `--storage-pool`        | Default storage pool (default: `detect`)                                                                                                                                                                                    |
 | `INCUS_COMPOSE_ALLOW_REMOTE_MOUNTS` | `--allow-remote-mounts` | Allow pass-through bind mounts on a remote Incus server (`true`/`1`, since v1.3.5)                                                                                                                                          |
-| `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE` | `--allow-local-storage` | Allow multi-replica or global deployment on an Incus cluster without a remote/shared storage pool (`true`/`1`)                                                                                                              |
 
 An explicit `--remote` CLI flag takes precedence over `--server-url` /
 `INCUS_SERVER_URL`. Otherwise, `INCUS_SERVER_URL` takes precedence over
@@ -189,6 +188,11 @@ _Direct server connection (`--server-url`) since: v1.3.5_
 [Images](cli-reference/images.md#environment-variables) and
 [Extensions](cli-reference/extensions/index.md#environment-variables) for their
 per-command variable names.
+
+`--allow-local-storage` is also an `up` flag, but its variable keeps the
+unscoped name `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE` instead of
+`INCUS_COMPOSE_UP_...` - see
+[up and down](cli-reference/up-and-down.md#environment-variables).
 
 The ic-healthd daemon reads a further set of `INCUS_COMPOSE_HEALTHD_*` variables
 of its own, which incus-compose injects into the sidecar - see

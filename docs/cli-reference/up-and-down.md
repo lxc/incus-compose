@@ -8,31 +8,32 @@ Create and start containers.
 incus-compose up [SERVICE...]
 ```
 
-| Option                 | Description                                                                                                                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-d`, `--detach`       | Detached mode: run containers in the background                                                                                                                                            |
-| `--recreate`           | Recreate containers even if they exist                                                                                                                                                     |
-| `--no-start`           | Don't start containers after creating; implies `--detach`                                                                                                                                  |
-| `--pull`               | Pull policy: `always` (refresh from the registry), `missing`/`policy` (use the store if present), `never` (never contact a registry; fail when the image is not stored); default: `policy` |
-| `--build`              | Rebuild build-configured service images before starting containers, recreating the instances that use them                                                                                 |
-| `--no-build`           | Do not build images; fail if a required built image is missing                                                                                                                             |
-| `--builder`            | Preferred builder, binary name or absolute path; empty for auto-detect                                                                                                                     |
-| `--no-deps`            | Don't start linked services (depends_on)                                                                                                                                                   |
-| `--timeout`            | Stop/start timeout (default: 1m)                                                                                                                                                           |
-| `--dependency-timeout` | Max time to wait for `service_healthy` depends_on (default: 5m; `0` = no limit)                                                                                                            |
-| `--scale`              | Scale service: `web=3` (repeatable)                                                                                                                                                        |
-| `--no-dns`             | Don't start or configure DNS for the project                                                                                                                                               |
-| `--dns-image`          | ic-dns image (default: `ghcr.io/lxc/incus-compose/ic-dns:latest`)                                                                                                                          |
-| `--no-healthd`         | Don't create healthd sidecar for healthchecks                                                                                                                                              |
-| `--external-healthd`   | Use an existing (unmanaged) healthd; don't create or look one up                                                                                                                           |
-| `--healthd-image`      | Healthd OCI image; `{version}` is replaced with the incus-compose version                                                                                                                  |
-| `--init`               | Image the `run` helper comes from, fetched here so a one-off works later; `{version}` is replaced with the incus-compose version                                                           |
-| `--healthd-binary`     | Path to local ic-healthd binary (uses images:alpine/edge instead of OCI image)                                                                                                             |
-| `--healthd-incus`      | Incus API URL healthd connects to; overrides `x-incus-compose.healthd.incus`; unset uses `core.https_address`, else the bridge IP                                                          |
-| `--healthd-network`    | Network for healthd; overrides `x-incus-compose.healthd.network`; the bridge of the project it runs in if unset                                                                            |
-| `--healthd-scope`      | `global` (shared daemon in the Incus `incus-compose` project, the default) or `project`; loses to a scope the project already carries                                                      |
-| `--network-driver`     | Network driver to use for project networks: `auto` (default), `ovn`, or `bridge`                                                                                                           |
-| `--network-uplink`     | Uplink network for OVN networks (e.g. `incusbr0`)                                                                                                                                          |
+| Option                  | Description                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-d`, `--detach`        | Detached mode: run containers in the background                                                                                                                                            |
+| `--recreate`            | Recreate containers even if they exist                                                                                                                                                     |
+| `--no-start`            | Don't start containers after creating; implies `--detach`                                                                                                                                  |
+| `--pull`                | Pull policy: `always` (refresh from the registry), `missing`/`policy` (use the store if present), `never` (never contact a registry; fail when the image is not stored); default: `policy` |
+| `--build`               | Rebuild build-configured service images before starting containers, recreating the instances that use them                                                                                 |
+| `--no-build`            | Do not build images; fail if a required built image is missing                                                                                                                             |
+| `--builder`             | Preferred builder, binary name or absolute path; empty for auto-detect                                                                                                                     |
+| `--no-deps`             | Don't start linked services (depends_on)                                                                                                                                                   |
+| `--timeout`             | Stop/start timeout (default: 1m)                                                                                                                                                           |
+| `--dependency-timeout`  | Max time to wait for `service_healthy` depends_on (default: 5m; `0` = no limit)                                                                                                            |
+| `--scale`               | Scale service: `web=3` (repeatable)                                                                                                                                                        |
+| `--no-dns`              | Don't start or configure DNS for the project                                                                                                                                               |
+| `--dns-image`           | ic-dns image (default: `ghcr.io/lxc/incus-compose/ic-dns:latest`)                                                                                                                          |
+| `--no-healthd`          | Don't create healthd sidecar for healthchecks                                                                                                                                              |
+| `--external-healthd`    | Use an existing (unmanaged) healthd; don't create or look one up                                                                                                                           |
+| `--healthd-image`       | Healthd OCI image; `{version}` is replaced with the incus-compose version                                                                                                                  |
+| `--init`                | Image the `run` helper comes from, fetched here so a one-off works later; `{version}` is replaced with the incus-compose version                                                           |
+| `--healthd-binary`      | Path to local ic-healthd binary (uses images:alpine/edge instead of OCI image)                                                                                                             |
+| `--healthd-incus`       | Incus API URL healthd connects to; overrides `x-incus-compose.healthd.incus`; unset uses `core.https_address`, else the bridge IP                                                          |
+| `--healthd-network`     | Network for healthd; overrides `x-incus-compose.healthd.network`; the bridge of the project it runs in if unset                                                                            |
+| `--healthd-scope`       | `global` (shared daemon in the Incus `incus-compose` project, the default) or `project`; loses to a scope the project already carries                                                      |
+| `--network-driver`      | Network driver to use for project networks: `auto` (default), `ovn`, or `bridge`                                                                                                           |
+| `--network-uplink`      | Uplink network for OVN networks (e.g. `incusbr0`)                                                                                                                                          |
+| `--allow-local-storage` | Allow multi-replica or global deployment on an Incus cluster without a remote/shared storage pool                                                                                          |
 
 Without `--detach`, `up` streams logs from all started services (equivalent to
 running `logs --follow` immediately after). Use `--detach` to return as soon as
@@ -149,35 +150,36 @@ Flags given on the command line win. See
 [Environment Variables](../environment-variables.md) for the resolution order
 and the flags that deliberately have none.
 
-| Command   | Variable                              | Flag                   | Description                               |
-| --------- | ------------------------------------- | ---------------------- | ----------------------------------------- |
-| `up`      | `INCUS_COMPOSE_UP_NO_START`           | `--no-start`           | Don't start containers after creating     |
-| `up`      | `INCUS_COMPOSE_UP_TIMEOUT`            | `--timeout`            | Timeout for stopping/starting a service   |
-| `up`      | `INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT` | `--dependency-timeout` | Max wait for `service_healthy` depends_on |
-| `up/down` | `INCUS_COMPOSE_SCALE`                 | `--scale`              | Scale SERVICE to NUM instances            |
-| `up`      | `INCUS_COMPOSE_UP_PULL`               | `--pull`               | Pull policy                               |
-| `up`      | `INCUS_COMPOSE_UP_BUILD`              | `--build`              | Build images before starting              |
-| `up`      | `INCUS_COMPOSE_UP_BUILDER`            | `--builder`            | Preferred builder binary or path          |
-| `up`      | `INCUS_COMPOSE_UP_NO_BUILD`           | `--no-build`           | Do not build images even if missing       |
-| `up`      | `INCUS_COMPOSE_UP_NO_DEPS`            | `--no-deps`            | Don't start linked services               |
-| `up`      | `INCUS_COMPOSE_UP_DETACH`             | `--detach`, `-d`       | Run containers in the background          |
-| `up/down` | `INCUS_COMPOSE_NO_HEALTHD`            | `--no-healthd`         | Don't create the healthd sidecar          |
-| `up/down` | `INCUS_COMPOSE_NO_DNS`                | `--no-dns`             | Don't start/configure or remove DNS       |
-| `up`      | `INCUS_COMPOSE_DNS_IMAGE`             | `--dns-image`          | ic-dns image                              |
-| `up`      | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`   | Use healthd but don't create/look it up   |
-| `up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`         | `--healthd-image`      | Healthd OCI image                         |
-| `up`      | `INCUS_COMPOSE_HEALTHD_BINARY`        | `--healthd-binary`     | Local ic-healthd binary path              |
-| `up`      | `INCUS_COMPOSE_HEALTHD_INCUS`         | `--healthd-incus`      | Incus API URL for the sidecar             |
-| `up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`       | `--healthd-network`    | Network for the sidecar                   |
-| `up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`         | `--healthd-scope`      | `global` or `project`                     |
-| `up`      | `INCUS_COMPOSE_NETWORK_DRIVER`        | `--network-driver`     | Network driver (`auto`, `ovn`, `bridge`)  |
-| `up`      | `INCUS_COMPOSE_NETWORK_UPLINK`        | `--network-uplink`     | Uplink network for OVN networks           |
-| `down`    | `INCUS_COMPOSE_DOWN_RMI`              | `--rmi`                | Remove images used by services            |
-| `down`    | `INCUS_COMPOSE_DOWN_IMAGES`           | `--images`             | Remove known images from the project      |
-| `down`    | `INCUS_COMPOSE_DOWN_TIMEOUT`          | `--timeout`            | Timeout for stopping                      |
-| `down`    | `INCUS_COMPOSE_DOWN_NO_DEPS`          | `--no-deps`            | Don't stop linked services                |
-| `down`    | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`   | Use healthd but don't look it up          |
-| `down`    | `INCUS_COMPOSE_DOWN_NO_NETWORKS`      | `--no-networks`        | Don't touch networks                      |
+| Command   | Variable                              | Flag                    | Description                                                     |
+| --------- | ------------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| `up`      | `INCUS_COMPOSE_UP_NO_START`           | `--no-start`            | Don't start containers after creating                           |
+| `up`      | `INCUS_COMPOSE_UP_TIMEOUT`            | `--timeout`             | Timeout for stopping/starting a service                         |
+| `up`      | `INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT` | `--dependency-timeout`  | Max wait for `service_healthy` depends_on                       |
+| `up/down` | `INCUS_COMPOSE_SCALE`                 | `--scale`               | Scale SERVICE to NUM instances                                  |
+| `up`      | `INCUS_COMPOSE_UP_PULL`               | `--pull`                | Pull policy                                                     |
+| `up`      | `INCUS_COMPOSE_UP_BUILD`              | `--build`               | Build images before starting                                    |
+| `up`      | `INCUS_COMPOSE_UP_BUILDER`            | `--builder`             | Preferred builder binary or path                                |
+| `up`      | `INCUS_COMPOSE_UP_NO_BUILD`           | `--no-build`            | Do not build images even if missing                             |
+| `up`      | `INCUS_COMPOSE_UP_NO_DEPS`            | `--no-deps`             | Don't start linked services                                     |
+| `up`      | `INCUS_COMPOSE_UP_DETACH`             | `--detach`, `-d`        | Run containers in the background                                |
+| `up/down` | `INCUS_COMPOSE_NO_HEALTHD`            | `--no-healthd`          | Don't create the healthd sidecar                                |
+| `up/down` | `INCUS_COMPOSE_NO_DNS`                | `--no-dns`              | Don't start/configure or remove DNS                             |
+| `up`      | `INCUS_COMPOSE_DNS_IMAGE`             | `--dns-image`           | ic-dns image                                                    |
+| `up`      | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`    | Use healthd but don't create/look it up                         |
+| `up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`         | `--healthd-image`       | Healthd OCI image                                               |
+| `up`      | `INCUS_COMPOSE_HEALTHD_BINARY`        | `--healthd-binary`      | Local ic-healthd binary path                                    |
+| `up`      | `INCUS_COMPOSE_HEALTHD_INCUS`         | `--healthd-incus`       | Incus API URL for the sidecar                                   |
+| `up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`       | `--healthd-network`     | Network for the sidecar                                         |
+| `up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`         | `--healthd-scope`       | `global` or `project`                                           |
+| `up`      | `INCUS_COMPOSE_NETWORK_DRIVER`        | `--network-driver`      | Network driver (`auto`, `ovn`, `bridge`)                        |
+| `up`      | `INCUS_COMPOSE_NETWORK_UPLINK`        | `--network-uplink`      | Uplink network for OVN networks                                 |
+| `up`      | `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE`   | `--allow-local-storage` | Allow multi-replica or global deployment without shared storage |
+| `down`    | `INCUS_COMPOSE_DOWN_RMI`              | `--rmi`                 | Remove images used by services                                  |
+| `down`    | `INCUS_COMPOSE_DOWN_IMAGES`           | `--images`              | Remove known images from the project                            |
+| `down`    | `INCUS_COMPOSE_DOWN_TIMEOUT`          | `--timeout`             | Timeout for stopping                                            |
+| `down`    | `INCUS_COMPOSE_DOWN_NO_DEPS`          | `--no-deps`             | Don't stop linked services                                      |
+| `down`    | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`    | Use healthd but don't look it up                                |
+| `down`    | `INCUS_COMPOSE_DOWN_NO_NETWORKS`      | `--no-networks`         | Don't touch networks                                            |
 
 `up --recreate` and `down --project`/`--volumes` have no variable - see the
 exceptions table in
