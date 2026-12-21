@@ -483,7 +483,9 @@ func removeDNSACLs(ctx context.Context, c *client.Client, p *project.Project) er
 		return err
 	}
 
-	pResources, err := p.Resources(ctx, c)
+	// No placement: this runs on the way down, which places nothing, and
+	// resolving it would refuse scaled local-storage services the up allowed.
+	pResources, err := p.Resources(ctx, c, project.ResourcesNoPlacement())
 	if err != nil {
 		return err
 	}

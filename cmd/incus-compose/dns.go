@@ -43,7 +43,10 @@ func dnsInstanceName(incusProject string, global bool) string {
 // dnsCertName returns the sidecar's name in the Incus trust store.
 func dnsCertName(incusProject string, global bool) string {
 	if global {
-		return "ic-dns-global"
+		// The trust store is server-wide, so the name carries the global
+		// project: two tenants with different --global-project values must
+		// not revoke each other's sidecar certificate.
+		return "ic-dns-global-" + incusProject
 	}
 
 	return "ic-dns-" + incusProject

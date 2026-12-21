@@ -49,7 +49,10 @@ func healthdInstanceName(incusProject string, global bool) string {
 // healthdCertName returns the sidecar's name in the Incus trust store.
 func healthdCertName(incusProject string, global bool) string {
 	if global {
-		return "ic-healthd-global"
+		// The trust store is server-wide, so the name carries the global
+		// project: two tenants with different --global-project values must
+		// not revoke each other's sidecar certificate.
+		return "ic-healthd-global-" + incusProject
 	}
 
 	return "ic-healthd-" + incusProject

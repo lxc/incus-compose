@@ -522,8 +522,12 @@ networks:
 			"restricted":                     "true",
 			"restricted.networks.uplinks":    uplink,
 			"restricted.containers.lowlevel": "allow",
-			managedKey:                       "true",
-			shared.HealthEnabledKey:          "true",
+			// Placement pins instances to the member holding their local
+			// volumes (#213, #310); a restricted project blocks member
+			// targeting unless it opts in.
+			"restricted.cluster.target": "allow",
+			managedKey:                  "true",
+			shared.HealthEnabledKey:     "true",
 		}),
 	)
 	require.NoError(t, err)

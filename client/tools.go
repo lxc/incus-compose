@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"strings"
@@ -121,7 +122,21 @@ func EnsureToolsVolume(ctx context.Context, c *Client) (*StorageVolume, error) {
 		return nil, errors.New("tools volume is not configured")
 	}
 
-	res, err := c.Resource(KindStorageVolume, volName, &StorageVolumeConfig{})
+	// Pin the read and create to the connected member: once per-member copies
+	// exist, an untargeted read is ambiguous and Incus refuses it.
+	config := &StorageVolumeConfig{}
+	if c.Global().IsClustered() {
+		remote, err := c.Global().IsStoragePoolRemote(c.Config().DefaultStoragePool)
+		if err != nil {
+			return nil, err
+		}
+
+		if !remote {
+			config.Target = c.Global().ServerName()
+		}
+	}
+
+	res, err := c.Resource(KindStorageVolume, volName, config)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +238,26 @@ func copyTools(ctx context.Context, c *Client, sys *Client, master *StorageVolum
 		return nil, err
 	}
 
+	// A local pool keeps one volume per member, and a runner can be placed on
+	// any of them, so every member needs its own copy of the tools volume.
+	// SFTP cannot stat another member's copy, so the sync runs unconditionally
+	// and the refresh copy converges the content.
+	if c.Global().IsClustered() {
+		remote, err := c.Global().IsStoragePoolRemote(vol.Config.Pool)
+		if err != nil {
+			return nil, err
+		}
+
+		if !remote {
+			members, err := c.Global().ClusterMembers()
+			if err != nil {
+				return nil, err
+			}
+
+			return vol, syncToolsCopies(ctx, c, sys, master, vol, members)
+		}
+	}
+
 	sc, err := vol.SFTP(ctx)
 	if err != nil {
 		return nil, err
@@ -292,4 +327,72 @@ func copyTools(ctx context.Context, c *Client, sys *Client, master *StorageVolum
 	}
 
 	return vol, nil
+}
+
+// syncToolsCopies copies the master tools volume into the project on every
+// cluster member. A local pool keeps one volume per member, and a runner can
+// be placed on any of them, so each needs its own copy. SFTP cannot stat
+// another member's copy, so the copy runs unconditionally and Refresh
+// converges the content.
+func syncToolsCopies(ctx context.Context, c *Client, sys *Client, master *StorageVolume, vol *StorageVolume, members []incusApi.ClusterMember) error {
+	release, err := c.Global().Lock(ctx, "tools/copy/"+c.IncusProject(), toolsLockStale)
+	if err != nil {
+		return ErrCreate.WithText("locking tools volume copy for " + c.IncusProject()).Wrap(err)
+	}
+	defer release()
+
+	conn, err := c.Connection()
+	if err != nil {
+		return err
+	}
+
+	source := master.State().IncusVolume
+
+	for _, m := range members {
+		target := m.ServerName
+
+		_, _, err = conn.GetStoragePoolVolume(ctx, c.IncusProject(), vol.Config.Pool, "custom", vol.IncusName(), &iclient.GetStoragePoolVolumeArgs{Target: target})
+		if err != nil {
+			if !incusApi.StatusErrorCheck(err, http.StatusNotFound) {
+				return ErrCreate.WithText("reading the tools volume on " + target).Wrap(err)
+			}
+
+			err = conn.CreateStoragePoolVolume(ctx, c.IncusProject(), vol.Config.Pool, incusApi.StorageVolumesPost{
+				Name:        vol.IncusName(),
+				Type:        "custom",
+				ContentType: "filesystem",
+			}, &iclient.CreateStoragePoolVolumeArgs{Target: target})
+			if err != nil {
+				return ErrCreate.WithText("creating the tools volume on " + target).Wrap(err)
+			}
+		}
+
+		req := incusApi.StorageVolumesPost{
+			Name:        vol.IncusName(),
+			Type:        source.Type,
+			ContentType: source.ContentType,
+			Source: incusApi.StorageVolumeSource{
+				Name:    source.Name,
+				Type:    "copy",
+				Pool:    master.Config.Pool,
+				Project: sys.IncusProject(),
+				Refresh: true,
+			},
+		}
+
+		if source.Location != "" && source.Location != "none" {
+			req.Source.Location = source.Location
+		}
+
+		copyOp, err := conn.CopyStoragePoolVolume(ctx, c.IncusProject(), vol.Config.Pool, req, &iclient.CopyStoragePoolVolumeArgs{Target: target})
+		if err == nil {
+			_, err = iclient.WaitOperation(ctx, copyOp)
+		}
+
+		if err != nil {
+			return ErrCreate.WithText("copying the tools volume to " + target).Wrap(err)
+		}
+	}
+
+	return nil
 }

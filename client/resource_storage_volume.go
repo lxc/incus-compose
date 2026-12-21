@@ -214,7 +214,9 @@ func (r *StorageVolume) Ensure(ctx context.Context, opts ...Option) error {
 		}
 	}
 
-	if err == nil && options.Create {
+	// An explicit target disambiguates which copy to use; only an untargeted
+	// ensure refuses copies on several members as ambiguous.
+	if err == nil && options.Create && r.Config.Target == "" {
 		locs := r.State().Locations
 		if len(locs) > 1 {
 			r.clearState()

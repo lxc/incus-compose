@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -1013,35 +1014,56 @@ func (r *Instance) resolveLocalVolumeTarget(ctx context.Context, conn *iclient.C
 			continue
 		}
 
-		var loc string
+		// Every member the volume has a copy on. The ensured state lists them
+		// all, which per-member copies (the tools volume) rely on: a target
+		// is valid when the volume has a copy there, not only when it was
+		// ensured there.
+		var locs []string
 		res, err := r.client.Resource(KindStorageVolume, dev.Config.Disk.Source, nil)
 		if err == nil {
 			vol, ok := res.(*StorageVolume)
 			if ok && vol.IsEnsured() {
-				loc = vol.State().IncusVolume.Location
+				locs = vol.State().Locations
+				if len(locs) == 0 && vol.State().IncusVolume != nil {
+					locs = []string{vol.State().IncusVolume.Location}
+				}
 			}
 		}
 
-		if loc == "" {
-			vol, _, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, pool, "custom", dev.Config.Disk.Source, nil)
+		if len(locs) == 0 {
+			// Not ensured in this process: ask Incus, reading the target
+			// member's own copy when one is named.
+			var args *iclient.GetStoragePoolVolumeArgs
+			if target != "" {
+				args = &iclient.GetStoragePoolVolumeArgs{Target: target}
+			}
+
+			vol, _, err := conn.GetStoragePoolVolume(ctx, r.client.incusProject, pool, "custom", dev.Config.Disk.Source, args)
 			if err != nil {
+				if target != "" && incusApi.StatusErrorCheck(err, http.StatusNotFound) {
+					return "", fmt.Errorf("instance target %q conflicts with local volume %q: the volume is not on that member", target, dev.Config.Disk.Source)
+				}
+
 				return "", ErrCreate.WithText("reading volume " + dev.Config.Disk.Source).Wrap(err)
 			}
 
-			loc = vol.Location
+			if vol.Location != "" && vol.Location != "none" {
+				locs = []string{vol.Location}
+			}
 		}
 
-		if loc == "" || loc == "none" {
+		locs = slices.DeleteFunc(locs, func(l string) bool { return l == "" || l == "none" })
+		if len(locs) == 0 {
 			continue
 		}
 
 		if target == "" {
-			target = loc
+			target = locs[0]
 			continue
 		}
 
-		if target != loc {
-			return "", fmt.Errorf("instance target %q conflicts with local volume %q on cluster member %q", target, dev.Config.Disk.Source, loc)
+		if !slices.Contains(locs, target) {
+			return "", fmt.Errorf("instance target %q conflicts with local volume %q on cluster member %q", target, dev.Config.Disk.Source, strings.Join(locs, ", "))
 		}
 	}
 
