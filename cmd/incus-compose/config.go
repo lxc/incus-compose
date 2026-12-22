@@ -91,8 +91,8 @@ func newConfigCommand() *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			loadOpts := buildLoadOptions(cmd)
-			p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+			loadOpts := buildLoadOptions(ctx, cmd)
+			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 			if err != nil {
 				return err
 			}

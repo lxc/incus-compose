@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/creativeprojects/go-selfupdate"
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-colorable"
@@ -70,7 +71,7 @@ func (e errExitCode) Error() string {
 }
 
 // buildLoadOptions converts CLI flags to project.LoadOption slice.
-func buildLoadOptions(cmd *cli.Command) []project.LoadOption {
+func buildLoadOptions(ctx context.Context, cmd *cli.Command) []project.LoadOption {
 	// The project package stamps nothing unless its caller asks. On a project,
 	// HealthEnabledKey is what a hand-run healthd looks for.
 	loadOpts := []project.LoadOption{
@@ -160,6 +161,22 @@ func buildLoadOptions(cmd *cli.Command) []project.LoadOption {
 	remote := resolveRemoteName(cmd)
 	if remote != "" {
 		loadOpts = append(loadOpts, project.LoadRemote(remote))
+	}
+
+	// Warn about schema-valid attributes incus-compose does not honor.
+	// Skip during shell completion: the shell keeps only what completion
+	// prints, and a warning would corrupt it.
+	if !slices.Contains(os.Args, shellCompletionFlag) {
+		loadOpts = append(loadOpts, project.LoadWarningFunc(func(findings []loader.UnsupportedAttribute) {
+			logger, _ := ctx.Value(loggerKey{}).(*slog.Logger)
+			for _, f := range findings {
+				if logger != nil {
+					logger.WarnContext(ctx, "not used by incus-compose", "attribute", string(f.Path))
+				} else {
+					_, _ = fmt.Fprintf(cmd.ErrWriter, "Warning: %s: not used by incus-compose\n", f.Path)
+				}
+			}
+		}))
 	}
 
 	return loadOpts
@@ -366,7 +383,7 @@ func completeServicePath(ctx context.Context, cmd *cli.Command) {
 // order, nothing when the project does not load: the shell then falls
 // back to its own default completion.
 func serviceNames(ctx context.Context, cmd *cli.Command) []string {
-	p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+	p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 	if err != nil {
 		return nil
 	}
@@ -454,6 +471,7 @@ func initLogger(debug bool, noColor bool, writer io.Writer) *slog.Logger {
 }
 
 type clientKey struct{}
+type loggerKey struct{}
 
 func resolveImageVersion(image string) string {
 	v := version.Current()
@@ -790,6 +808,7 @@ func newRootCommand() *cli.Command {
 			logger := initLogger(cmd.Bool("debug") || cmd.Bool("trace"), noColor, logWriter)
 
 			logger.Debug("incus-compose", "version", version.Current())
+			ctx = context.WithValue(ctx, loggerKey{}, logger)
 
 			// Commands that don't need an Incus client connection. Before is
 			// called with the root command, so the one being run is the first

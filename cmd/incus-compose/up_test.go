@@ -211,7 +211,7 @@ func TestBuildLoadOptions_NetworkOptions(t *testing.T) {
 	cmd := newUpCommand()
 	var capturedOpts []project.LoadOption
 	cmd.Action = func(ctx context.Context, c *cli.Command) error {
-		capturedOpts = buildLoadOptions(c)
+		capturedOpts = buildLoadOptions(ctx, c)
 		return nil
 	}
 

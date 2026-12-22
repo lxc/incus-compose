@@ -33,7 +33,7 @@ type healthdTarget struct {
 // healthdProject loads the compose project a healthd command was run in. No
 // compose file is not an error: the command then acts on the shared daemon.
 func healthdProject(ctx context.Context, cmd *cli.Command) (*project.Project, error) {
-	p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+	p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 	if errors.Is(err, project.ErrNoComposeFile) {
 		return nil, nil
 	}

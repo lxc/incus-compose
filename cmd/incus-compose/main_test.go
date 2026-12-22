@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -279,6 +280,59 @@ func TestConfigCommand(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigUnusedAttributes(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	compose := filepath.Join(dir, "compose.yaml")
+	require.NoError(t, os.WriteFile(compose, []byte(`
+services:
+  web:
+    image: docker.io/nginx:alpine
+    dns_opt:
+      - ndots:2
+    tty: true
+`), 0o644))
+
+	// Warnings go to stderr; stdout stays clean.
+	stdout, stderr, err := testlib.RunComposeStderr(t.Context(), t, "test-unused", "", nil, "-f", compose, "config")
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "not used by incus-compose")
+	assert.Contains(t, stderr, "attribute=services.web.dns_opt")
+	assert.Contains(t, stderr, "attribute=services.web.tty")
+	assert.NotContains(t, stdout, "not used by incus-compose")
+
+	// JSON output remains parseable.
+	stdout, _, err = testlib.RunComposeStderr(t.Context(), t, "test-unused", "", nil, "-f", compose, "config", "--format", "json")
+	require.NoError(t, err)
+	assert.True(t, json.Valid([]byte(stdout)), "JSON stdout should be valid")
+
+	// config --variables does not duplicate warnings.
+	_, stderr, err = testlib.RunComposeStderr(t.Context(), t, "test-unused", "", nil, "-f", compose, "config", "--variables")
+	require.NoError(t, err)
+	count := strings.Count(stderr, "services.web.dns_opt")
+	assert.Equal(t, 1, count, "dns_opt warning should appear exactly once, got %d", count)
+}
+
+func TestConfigUnusedAttributesSupportedSilent(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	compose := filepath.Join(dir, "compose.yaml")
+	require.NoError(t, os.WriteFile(compose, []byte(`
+services:
+  web:
+    image: docker.io/nginx:alpine
+    command: ["nginx"]
+    environment:
+      FOO: bar
+`), 0o644))
+
+	_, stderr, err := testlib.RunComposeStderr(t.Context(), t, "test-supported", "", nil, "-f", compose, "config")
+	require.NoError(t, err)
+	assert.NotContains(t, stderr, "not used by incus-compose")
 }
 
 func TestConfigFilterByService(t *testing.T) {

@@ -58,7 +58,7 @@ func newEventsCommand() *cli.Command {
 				return fmt.Errorf("unknown format %q, want one of %v", format, eventFormats)
 			}
 
-			p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 			if err != nil {
 				globalClient.LogError("Loading the project", "error", err)
 				return errLogged.Wrap(err)

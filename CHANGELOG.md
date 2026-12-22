@@ -15,6 +15,11 @@ form.
 
 ### Added
 
+- `config` and other load-path commands now warn on stderr when a Compose file
+  uses schema-valid attributes incus-compose does not honor (for example
+  `dns_opt`, `cap_add`, `build`, `deploy.rollback_config`). The project still
+  loads and runs; this is a warning, not an error. (by @jochumdev)
+
 - Global `--progress <auto|tty|plain|json|quiet>` flag (and
   `INCUS_COMPOSE_PROGRESS` env var) to control live progress output, including
   Docker Compose compatible NDJSON (`--progress json`) and `--progress quiet`.

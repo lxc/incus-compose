@@ -71,7 +71,7 @@ func loadProject(ctx context.Context, cmd *cli.Command, opts ...client.EnsurePro
 		return nil, nil, err
 	}
 
-	p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+	p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 	if err != nil {
 		globalClient.LogError("Configuring the project", "error", err)
 		return nil, nil, errLogged.Wrap(err)
