@@ -87,28 +87,28 @@ services:
 func TestUnusedAttributes_RemovedParentReportedOnce(t *testing.T) {
 	t.Parallel()
 
-	// build has many children in the schema; the parent should be reported
-	// once, not once per child.
+	// blkio_config has many children in the schema; the parent should be
+	// reported once, not once per child.
 	path := writeCompose(t, `
 services:
   web:
     image: docker.io/nginx:alpine
-    build:
-      context: ./web
-      dockerfile: Dockerfile
-      args:
-        FOO: bar
+    blkio_config:
+      weight: 500
+      device_read_bps:
+        - path: /dev/sda
+          rate: 1mb
 `)
 	findings := loadWithWarnings(t, path)
 	paths := findingPaths(findings)
 	count := 0
 	for _, p := range paths {
-		if p == "services.web.build" || len(p) > len("services.web.build") && p[:len("services.web.build")] == "services.web.build" {
+		if p == "services.web.blkio_config" || len(p) > len("services.web.blkio_config") && p[:len("services.web.blkio_config")] == "services.web.blkio_config" {
 			count++
 		}
 	}
-	assert.Equal(t, 1, count, "build should be reported exactly once, got %v", paths)
-	assert.Contains(t, paths, "services.web.build")
+	assert.Equal(t, 1, count, "blkio_config should be reported exactly once, got %v", paths)
+	assert.Contains(t, paths, "services.web.blkio_config")
 }
 
 func TestUnusedAttributes_ValuePredicate(t *testing.T) {

@@ -11,14 +11,25 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [v1.5.1] - 2026-12-22
+
+### Fixed
+
+- Unused-attribute warnings now go through the structured logger, no longer warn
+  for supported attributes (`build`, `env_file`, `label_file`,
+  `volumes[].tmpfs.size`, `volumes[].bind.create_host_path`), and correctly warn
+  for unhonored ones (`hostname`, `pull_policy`, `read_only`, `scale`,
+  `stop_grace_period`, `stop_signal`). Also removed the never-implemented
+  `deploy.resources.limits.pids` from the compatibility docs. (by @jochumdev)
+
 ## [v1.5.0] - 2026-12-22
 
 ### Added
 
 - `config` and other load-path commands now warn on stderr when a Compose file
   uses schema-valid attributes incus-compose does not honor (for example
-  `dns_opt`, `cap_add`, `build`, `deploy.rollback_config`). The project still
-  loads and runs; this is a warning, not an error. (by @jochumdev)
+  `dns_opt`, `cap_add`, `deploy.rollback_config`). The project still loads and
+  runs; this is a warning, not an error. (by @jochumdev)
 
 - Global `--progress <auto|tty|plain|json|quiet>` flag (and
   `INCUS_COMPOSE_PROGRESS` env var) to control live progress output, including

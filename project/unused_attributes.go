@@ -64,7 +64,10 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("configs", "*", "environment"),
 	tree.NewPath("configs", "*", "name"),
 
-	// Service-level scalar attributes.
+	// Service-level scalar attributes. hostname, pull_policy, read_only,
+	// scale, stop_grace_period, stop_signal are not honored.
+	// env_file and label_file are resolved by compose-go into environment
+	// and labels before incus-compose sees the typed model.
 	tree.NewPath("services", "*", "command"),
 	tree.NewPath("services", "*", "container_name"),
 	tree.NewPath("services", "*", "cpus"),
@@ -72,31 +75,47 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "dns_search"),
 	tree.NewPath("services", "*", "domainname"),
 	tree.NewPath("services", "*", "entrypoint"),
+	tree.NewPath("services", "*", "env_file"),
+	tree.NewPath("services", "*", "env_file", "[]"),
+	tree.NewPath("services", "*", "env_file", "[]", "path"),
+	tree.NewPath("services", "*", "env_file", "[]", "required"),
+	tree.NewPath("services", "*", "env_file", "[]", "format"),
 	tree.NewPath("services", "*", "environment"),
 	tree.NewPath("services", "*", "environment", "*"),
 	tree.NewPath("services", "*", "group_add"),
-	tree.NewPath("services", "*", "hostname"),
 	tree.NewPath("services", "*", "image"),
 	tree.NewPath("services", "*", "labels"),
 	tree.NewPath("services", "*", "labels", "*"),
+	tree.NewPath("services", "*", "label_file"),
 	tree.NewPath("services", "*", "mac_address"),
 	tree.NewPath("services", "*", "mem_limit"),
 	tree.NewPath("services", "*", "network_mode"),
 	tree.NewPath("services", "*", "platform"),
 	tree.NewPath("services", "*", "privileged"),
 	tree.NewPath("services", "*", "profiles"),
-	tree.NewPath("services", "*", "pull_policy"),
-	tree.NewPath("services", "*", "read_only"),
 	tree.NewPath("services", "*", "restart"),
-	tree.NewPath("services", "*", "scale"),
 	tree.NewPath("services", "*", "shm_size"),
-	tree.NewPath("services", "*", "stop_grace_period"),
-	tree.NewPath("services", "*", "stop_signal"),
 	tree.NewPath("services", "*", "sysctls"),
 	tree.NewPath("services", "*", "sysctls", "*"),
 	tree.NewPath("services", "*", "tmpfs"),
 	tree.NewPath("services", "*", "user"),
 	tree.NewPath("services", "*", "working_dir"),
+
+	// build: context, dockerfile, dockerfile_inline, target, no_cache, pull,
+	// args, platforms. Read by instanceImage and the client builder.
+	// additional_contexts, cache_from, cache_to, entitlements, extra_hosts,
+	// isolation, labels, network, no_cache_filter, privileged, provenance,
+	// sbom, secrets, shm_size, ssh, tags, ulimits are not honored.
+	tree.NewPath("services", "*", "build"),
+	tree.NewPath("services", "*", "build", "context"),
+	tree.NewPath("services", "*", "build", "dockerfile"),
+	tree.NewPath("services", "*", "build", "dockerfile_inline"),
+	tree.NewPath("services", "*", "build", "target"),
+	tree.NewPath("services", "*", "build", "no_cache"),
+	tree.NewPath("services", "*", "build", "pull"),
+	tree.NewPath("services", "*", "build", "args"),
+	tree.NewPath("services", "*", "build", "args", "*"),
+	tree.NewPath("services", "*", "build", "platforms"),
 
 	// depends_on: ordering and service_healthy condition.
 	// required defaults to true (a no-op matching incus-compose behavior);
@@ -169,10 +188,10 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "networks", "*", "link_local_ips"),
 	tree.NewPath("services", "*", "networks", "*", "use_service_name_alias"),
 
-	// volumes: type, source, target, read_only, bind, tmpfs, volume.
+	// volumes: type, source, target, read_only, bind, tmpfs (size), volume.
 	// bind.create_host_path defaults to true (a no-op matching incus-compose
 	// behavior); consistency, bind.propagation, bind.recursive, bind.selinux,
-	// volume.labels, volume.nocopy, volume.subpath, tmpfs.mode, tmpfs.size,
+	// volume.labels, volume.nocopy, volume.subpath, tmpfs.mode,
 	// image, image.subpath are not honored.
 	tree.NewPath("services", "*", "volumes"),
 	tree.NewPath("services", "*", "volumes", "[]", "type"),
@@ -182,6 +201,7 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "volumes", "[]", "bind"),
 	tree.NewPath("services", "*", "volumes", "[]", "bind", "create_host_path"),
 	tree.NewPath("services", "*", "volumes", "[]", "tmpfs"),
+	tree.NewPath("services", "*", "volumes", "[]", "tmpfs", "size"),
 	tree.NewPath("services", "*", "volumes", "[]", "volume"),
 
 	// secrets: source, target, uid, gid, mode.
