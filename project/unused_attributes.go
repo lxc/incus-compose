@@ -76,7 +76,6 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "domainname"),
 	tree.NewPath("services", "*", "entrypoint"),
 	tree.NewPath("services", "*", "env_file"),
-	tree.NewPath("services", "*", "env_file", "[]"),
 	tree.NewPath("services", "*", "env_file", "[]", "path"),
 	tree.NewPath("services", "*", "env_file", "[]", "required"),
 	tree.NewPath("services", "*", "env_file", "[]", "format"),
