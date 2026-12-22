@@ -224,6 +224,7 @@ func TestE2EPortForward(t *testing.T) {
 func TestE2EPortEphemeral(t *testing.T) {
 	t.Parallel()
 	testlib.SkipE2E(t)
+	testlib.SkipLocalStorageCluster(t)
 
 	ctx := t.Context()
 	pn := t.Name()
