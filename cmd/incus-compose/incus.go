@@ -21,7 +21,7 @@ func newIncusCommand() *cli.Command {
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			globalClient := client.New(ctx)
 
-			p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 			if err != nil {
 				globalClient.LogError("Loading the project", "error", err)
 				return errLogged.Wrap(err)

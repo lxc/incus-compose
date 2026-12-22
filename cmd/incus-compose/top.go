@@ -45,7 +45,7 @@ func newTopCommand() *cli.Command {
 				return errLogged.Wrap(fmt.Errorf("top takes no service arguments"))
 			}
 
-			p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 			if err != nil {
 				globalClient.LogError("Loading the project", "error", err)
 				return errLogged.Wrap(err)

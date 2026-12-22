@@ -23,6 +23,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/cli"
 	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/compose-spec/compose-go/v2/errdefs"
+	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/compose-spec/compose-go/v2/utils"
 	"github.com/dominikbraun/graph"
@@ -72,6 +73,10 @@ type LoadOptions struct {
 	// Remote is the Incus remote name used to resolve {remote}_pre.yaml and
 	// {remote}_post.yaml in the user config directory.
 	Remote string
+
+	// WarningFunc is called with schema-valid attributes the runtime does not
+	// honor. Nil disables detection.
+	WarningFunc func([]loader.UnsupportedAttribute)
 }
 
 // LoadOption is a functional option for LoadProject.
@@ -153,6 +158,14 @@ func LoadNetworkUplink(uplink string) LoadOption {
 func LoadRemote(remote string) LoadOption {
 	return func(o *LoadOptions) {
 		o.Remote = remote
+	}
+}
+
+// LoadWarningFunc sets the callback invoked with schema-valid attributes the
+// runtime does not honor. Nil leaves detection disabled.
+func LoadWarningFunc(fn func([]loader.UnsupportedAttribute)) LoadOption {
+	return func(o *LoadOptions) {
+		o.WarningFunc = fn
 	}
 }
 
@@ -320,7 +333,14 @@ func New() *Project {
 func (p *Project) Load(ctx context.Context, opts ...LoadOption) (*Project, error) {
 	options := NewLoadOptions(opts...)
 
-	cliOptions, err := buildProjectOptions(options)
+	var extraOpts []cli.ProjectOptionsFn
+	if options.WarningFunc != nil {
+		extraOpts = append(extraOpts, cli.WithLoadOptions(
+			unusedAttributesLoadOption(options.WarningFunc),
+		))
+	}
+
+	cliOptions, err := buildProjectOptions(options, extraOpts...)
 	if err != nil {
 		return p, err
 	}

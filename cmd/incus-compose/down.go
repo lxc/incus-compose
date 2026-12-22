@@ -330,7 +330,7 @@ func newDownCommand() *cli.Command {
 				return err
 			}
 
-			p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 			if err != nil {
 				globalClient.LogError("Configuring the project", "error", err)
 				return errLogged.Wrap(err)

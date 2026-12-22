@@ -293,7 +293,6 @@ services:
         limits:
           cpus: "2"
           memory: 512M
-          pids: 100
       restart_policy:
         condition: on-failure
       update_config:
@@ -349,11 +348,10 @@ To place a service relative to other services, use
 
 `deploy.resources.limits` maps to Incus instance limits:
 
-| Compose `deploy.resources.limits` | Incus Config       |
-| --------------------------------- | ------------------ |
-| `cpus`                            | `limits.cpu`       |
-| `memory`                          | `limits.memory`    |
-| `pids`                            | `limits.processes` |
+| Compose `deploy.resources.limits` | Incus Config    |
+| --------------------------------- | --------------- |
+| `cpus`                            | `limits.cpu`    |
+| `memory`                          | `limits.memory` |
 
 You can also use `x-incus` to set any Incus instance limit directly (explicit
 `x-incus` keys take precedence):

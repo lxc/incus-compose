@@ -29,7 +29,7 @@ type dnsTarget struct {
 
 // dnsProject loads the compose project a dns command was run in.
 func dnsProject(ctx context.Context, cmd *cli.Command) (*project.Project, error) {
-	p, err := project.New().Load(ctx, buildLoadOptions(cmd)...)
+	p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
 	if errors.Is(err, project.ErrNoComposeFile) {
 		return nil, nil
 	}

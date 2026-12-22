@@ -77,6 +77,19 @@ Not supported:
 - `links` - Legacy linking (use networks)
 - `external_links` - Cross-project links
 
+## Unused Attribute Warnings
+
+When a Compose file uses schema-valid attributes incus-compose does not honor, a
+warning is printed to stderr on load:
+
+```text
+Warning: services.web.dns_opt: not used by incus-compose
+```
+
+The project still loads and runs; this is a warning, not an error. Warnings go
+to stderr, so `config --format=json` and other stdout output remain
+machine-readable. Attributes under `x-*` extensions are never reported.
+
 ## Testing Compatibility
 
 To test if your compose file works:
