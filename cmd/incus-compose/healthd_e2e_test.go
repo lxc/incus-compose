@@ -491,16 +491,23 @@ func TestE2EPauseSurvivesHealthd(t *testing.T) {
 }
 
 // TestE2EUpgradeNonOVNToOVN simulates a pre-v1.4 installation on an OVN host:
-// legacy bridge icompose0 in project default and a non-OVN defaultGlobalProject.
-// Upgrading must tear down the legacy bridge, recreate the global project
-// with features.networks="true", and bring up OVN icompose0 and healthd.
+// a global project without features.networks. Upgrading must recreate it with
+// features.networks="true" and bring up OVN icompose0 and healthd.
+//
+// The test runs against its own --global-project. The legacy detection keys on
+// the global project and on networks named icompose0, both shared state: a
+// legacy bridge of that name in default would read as legacy to every
+// concurrent client and make their upgrades delete their own global projects.
 func TestE2EUpgradeNonOVNToOVN(t *testing.T) {
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
 	pn := t.Name()
+	globalProject := testlib.ProjectName(pn) + "-global"
 
-	gc, err := client.NewTestClient(ctx)
+	// Background, not t.Context(): the cleanup below deletes the global
+	// project, and t.Context() is already canceled when cleanups run.
+	gc, err := client.NewTestClient(context.Background())
 	require.NoError(t, err)
 
 	err = gc.Connect()
@@ -515,38 +522,54 @@ func TestE2EUpgradeNonOVNToOVN(t *testing.T) {
 	conn, err := gc.Connection()
 	require.NoError(t, err)
 
-	_ = gc.DeleteProject(defaultGlobalProject, true)
-	_ = conn.DeleteNetwork(ctx, "default", defaultGlobalNetwork)
+	_ = gc.DeleteProject(globalProject, true)
 
-	err = conn.CreateNetwork(ctx, "default", incusApi.NetworksPost{
-		Name: defaultGlobalNetwork,
-		Type: "bridge",
-	}, nil)
-	require.NoError(t, err)
-
-	_, err = gc.EnsureProject(defaultGlobalProject, client.EnsureProjectWithCreate(), client.EnsureProjectWithConfig(map[string]string{
+	_, err = gc.EnsureProject(globalProject, client.EnsureProjectWithCreate(), client.EnsureProjectWithConfig(map[string]string{
 		"features.networks": "false",
 	}))
 	require.NoError(t, err)
 
-	testlib.CleanupCompose(t, pn, "-f", healthdScopeCompose(t), "down", "--project")
+	t.Cleanup(func() {
+		if testlib.KeepTestData() {
+			return
+		}
 
-	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", healthdScopeCompose(t), "up", "--detach")
+		// Background: t.Context() is already canceled when cleanups run.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+
+		// Revoke the sidecar certificates this run enrolled before the project
+		// goes: the trust store is server-wide and outlives the project.
+		hc, err := gc.EnsureProject(globalProject)
+		if err == nil {
+			if err = hc.Open(); err == nil {
+				_ = healthdRevokeCert(ctx, hc, true)
+				_ = dnsRevokeCert(ctx, hc, true)
+				_ = hc.Done()
+			}
+		}
+
+		err = gc.DeleteProject(globalProject, true)
+		if err != nil {
+			t.Errorf("deleting the global project %s: %v", globalProject, err)
+		}
+	})
+
+	testlib.CleanupCompose(t, pn, "-f", healthdScopeCompose(t), "down", "--project", "--global-project", globalProject)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", healthdScopeCompose(t), "up", "--detach", "--global-project", globalProject)
 	require.NoError(t, err)
 
-	_, _, err = conn.GetNetwork(ctx, "default", defaultGlobalNetwork)
-	assert.Error(t, err, "legacy bridge icompose0 in default must be deleted")
-
-	proj, _, err := conn.GetProject(ctx, defaultGlobalProject)
+	proj, _, err := conn.GetProject(ctx, globalProject)
 	require.NoError(t, err)
 	assert.Equal(t, "true", proj.Config["features.networks"], "global project must have features.networks")
 
-	net, _, err := conn.GetNetwork(ctx, defaultGlobalProject, defaultGlobalNetwork)
+	net, _, err := conn.GetNetwork(ctx, globalProject, defaultGlobalNetwork)
 	require.NoError(t, err)
 	assert.Equal(t, "ovn", net.Type, "icompose0 must be an OVN network")
 	assert.NotEmpty(t, net.Config["ipv4.dhcp.ranges"], "icompose0 must have ipv4.dhcp.ranges configured")
 
-	dc := projectClient(ctx, t, defaultGlobalProject)
+	dc := projectClient(ctx, t, globalProject)
 	global, err := dc.InstanceExists(globalHealthdName)
 	require.NoError(t, err)
 	assert.True(t, global)

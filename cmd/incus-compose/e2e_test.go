@@ -608,6 +608,7 @@ func TestE2EUpDownDownscale(t *testing.T) {
 func TestE2EUpDownWithScale(t *testing.T) {
 	t.Parallel()
 	testlib.SkipE2E(t)
+	testlib.SkipLocalStorageCluster(t)
 
 	ctx := t.Context()
 	pn := t.Name()
@@ -718,6 +719,7 @@ func TestE2EUpDownWithIncusOptions(t *testing.T) {
 func TestE2EUpDownWithProjectOptions(t *testing.T) {
 	t.Parallel()
 	testlib.SkipE2E(t)
+	testlib.SkipLocalStorageCluster(t)
 
 	ctx := t.Context()
 	// A name of its own per run: ic-healthd keeps a project's config from its

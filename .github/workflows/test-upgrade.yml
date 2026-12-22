@@ -24,7 +24,6 @@ env:
   GOTOOLCHAIN: local
   REPORTS_DIR: reports
   PROJECT_ROOT: ${{ github.workspace }}
-  INCUS_COMPOSE_NETWORK_UPLINK: "incusbr0"
 
 jobs:
   test-upgrade:

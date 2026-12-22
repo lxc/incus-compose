@@ -80,5 +80,5 @@ func TestHealthdInstanceAndCertNames(t *testing.T) {
 	assert.Equal(t, globalHealthdName, healthdInstanceName("blog", true))
 
 	assert.Equal(t, "ic-healthd-blog", healthdCertName("blog", false))
-	assert.Equal(t, "ic-healthd-global", healthdCertName("blog", true))
+	assert.Equal(t, "ic-healthd-global-blog", healthdCertName("blog", true))
 }

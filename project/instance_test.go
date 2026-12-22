@@ -1948,14 +1948,30 @@ func TestInstanceNetworkDevices(t *testing.T) {
 
 		conn, err := c.GlobalConnection()
 		require.NoError(t, err)
-		live, _, err := conn.GetNetwork(t.Context(), "default", "incusbr0")
+
+		// Any default-project network with an address does; a stock install
+		// names it incusbr0, a cluster may not have one at all.
+		networks, err := conn.GetNetworks(t.Context(), "default")
+		require.NoError(t, err)
+
+		name := ""
+		for _, n := range networks {
+			if n.Config["ipv4.address"] != "" && (name == "" || n.Name < name) {
+				name = n.Name
+			}
+		}
+		if name == "" {
+			t.Skip("no network with an ipv4.address in the default project")
+		}
+
+		live, _, err := conn.GetNetwork(t.Context(), "default", name)
 		require.NoError(t, err)
 		gateway, subnet, err := net.ParseCIDR(live.Config["ipv4.address"])
 		require.NoError(t, err)
 		ones, _ := subnet.Mask.Size()
 
 		p := &types.Project{Networks: types.Networks{
-			"ext-gateway": {External: true, Name: "incusbr0"},
+			"ext-gateway": {External: true, Name: name},
 		}}
 		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
 			Networks: map[string]*types.ServiceNetworkConfig{

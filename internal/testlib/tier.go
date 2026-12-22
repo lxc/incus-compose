@@ -60,3 +60,26 @@ func SkipNoExtension(t *testing.T, extension, message string) {
 		t.Skip(message)
 	}
 }
+
+// SkipLocalStorageCluster skips a test that deploys multiple replicas when the
+// target Incus is a cluster whose default storage pool is member-local. Only
+// up wires allow-local-storage, so list, port, healthd up and every other
+// command that resolves resources refuses such a stack there
+// (project/placement.go), and member-local replicas make its assertions
+// meaningless anyway.
+func SkipLocalStorageCluster(t *testing.T) {
+	t.Helper()
+
+	gc, err := client.NewTestClient(t.Context())
+	require.NoError(t, err)
+
+	if !gc.IsClustered() {
+		return
+	}
+
+	remote, err := gc.IsStoragePoolRemote("")
+	require.NoError(t, err)
+	if !remote {
+		t.Skip("cluster with member-local storage: multi-replica stacks only deploy via up")
+	}
+}
