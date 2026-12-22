@@ -56,7 +56,7 @@ of Docker.
 - Pull Docker/OCI images directly from docker.io, ghcr.io, and other registries
   via Incus's native OCI registry support
 
-New to Incus? See [Why Incus?](https://docs.incus-compose.org/why-incus) for
+New to Incus? See [Why Incus?](https://incus-compose.org/compose/why-incus) for
 what the platform brings over a classic OCI engine setup.
 
 ## Features
@@ -65,23 +65,23 @@ what the platform brings over a classic OCI engine setup.
 `restart`, `pause`, `logs`, `exec`, `cp`, `top`, `ps`, `config`, `build` -
 parsing via compose-go with `.env` interpolation, profiles, `depends_on`,
 secrets, and configs. See the
-[CLI reference](https://docs.incus-compose.org/cli-reference) and the
-[compatibility matrix](https://docs.incus-compose.org/compose-compatibility).
+[CLI reference](https://incus-compose.org/compose/cli-reference) and the
+[compatibility matrix](https://incus-compose.org/compose/compose-compatibility).
 
 **Operable.** Health checks, restart policies, and `depends_on: service_healthy`
 ordering via the `ic-healthd` sidecar; scaling with `up --scale`; project
 isolation; live progress for pulls and lifecycle. See
-[Health Checking](https://docs.incus-compose.org/healthd).
+[Health Checking](https://incus-compose.org/compose/healthd).
 
 **Fast images.** OCI pulls from any registry, a two-stage cache that survives
 `down`/`up` and dodges rate limits, and local builds via Podman/Docker. See
-[Builds](https://docs.incus-compose.org/builds).
+[Builds](https://incus-compose.org/compose/builds).
 
 **Air-gapped ready.** `pull` is the only command that needs a registry, so a
 project pulls on a connected machine and runs on a disconnected one;
 `--pull never` makes that a guarantee rather than a hope, and the sidecar and
 one-off helper images point at your own mirror like any other. See
-[Air-gapped and Proxied Installs](https://docs.incus-compose.org/air-gapped).
+[Air-gapped and Proxied Installs](https://incus-compose.org/compose/air-gapped).
 
 **Real networking and storage.** Bridge networks with static IPs, port
 publishing via proxy devices or kernel NAT, volumes with UID/GID shifting,
@@ -90,22 +90,22 @@ seeded bind mounts, and per-volume pool placement.
 **Incus-native when you want it.** Every instance, network, and volume option
 passes straight through via `x-incus`; `x-incus-compose` adds devices (GPU, USB,
 raw disk), project-wide resource limits, and healthd tuning. See
-[Extras](https://docs.incus-compose.org/extras).
+[Extras](https://incus-compose.org/compose/extras).
 
 **Extensions.** `incus-compose backup` snapshots a project's data volumes into a
 backup project - create, list, verify, restore, and prune - so a stack's state
 survives the project itself, and `incus-compose port-forward` forwards a local
 TCP port into an instance, published or not. See
-[backup](https://docs.incus-compose.org/cli-reference/extensions/backup) and
-[port-forward](https://docs.incus-compose.org/cli-reference/extensions#port-forward).
+[backup](https://incus-compose.org/compose/cli-reference/extensions/backup) and
+[port-forward](https://incus-compose.org/compose/cli-reference/extensions#port-forward).
 
 ## Quick Start
 
 Requires Incus 7.0.2 (LTS, unreleased) or 7.5+ (unreleased), `podman` or
 `docker` for image building and an Incus https remote (needed for
 healthchecking) with OCI registries added. See
-[Getting Started](https://docs.incus-compose.org/getting-started) for the full
-setup walkthrough.
+[Getting Started](https://incus-compose.org/compose/getting-started) for the
+full setup walkthrough.
 
 Install the latest release:
 
@@ -143,27 +143,27 @@ incus-compose down
 
 ## Quick Links
 
-All docs: [docs.incus-compose.org](https://docs.incus-compose.org)
+All docs: [incus-compose.org/compose](https://incus-compose.org/compose/)
 
-- **[Getting Started](https://docs.incus-compose.org/getting-started)** -
+- **[Getting Started](https://incus-compose.org/compose/getting-started)** -
   Install and run your first compose project
-- **[CLI Reference](https://docs.incus-compose.org/cli-reference)** - Commands
-  and options
-- **[Compose Compatibility](https://docs.incus-compose.org/compose-compatibility)** -
+- **[CLI Reference](https://incus-compose.org/compose/cli-reference)** -
+  Commands and options
+- **[Compose Compatibility](https://incus-compose.org/compose/compose-compatibility)** -
   What works and what doesn't
-- **[Air-gapped](https://docs.incus-compose.org/air-gapped)** - pull once
+- **[Air-gapped](https://incus-compose.org/compose/air-gapped)** - pull once
   connected, run disconnected
-- **[Extras](https://docs.incus-compose.org/extras)** - `x-incus`,
+- **[Extras](https://incus-compose.org/compose/extras)** - `x-incus`,
   `x-incus-compose`, and the `compose.incus.yaml` override file
-- **[Developer](https://docs.incus-compose.org/developer)** - the resource-first
-  design behind incus-compose
-- **[Why Incus?](https://docs.incus-compose.org/why-incus)** - What Incus brings
-  over a classic OCI engine setup
+- **[Developer](https://incus-compose.org/compose/developer)** - the
+  resource-first design behind incus-compose
+- **[Why Incus?](https://incus-compose.org/compose/why-incus)** - What Incus
+  brings over a classic OCI engine setup
 - **[Changelog](CHANGELOG.md)** - what changed since 0.0.1-beta1
 
 ### Examples
 
-Descriptions are in our [docs](https://docs.incus-compose.org/examples) while
+Descriptions are in our [docs](https://incus-compose.org/compose/examples) while
 the files are in [examples](examples/).
 
 ## Support and community
@@ -189,9 +189,10 @@ Fixes and new features are greatly appreciated. Make sure to read our
 ## Credits
 
 incus-compose wouldn't be what it is without the people who tested it, filed
-reports, and pushed on ideas along the way: @alien43, @bburky, @blurry,
-@code-by-tanveer, @edorgeville, @ishaan-jindal, @jochumdev, @kgoetz, @neitsab,
-@pikeas, @pyrodogg, @Sagi, @stgraber, @tallica and @Tofil.
+reports, and pushed on ideas along the way: @apetrov-dev, @bburky, @blurry,
+@code-by-tanveer, @duskmoss, @edorgeville, @ishaan-jindal,
+@jagadabi-tarun-meesho, @jochumdev, @kgoetz, @lrdecoder, @neitsab, @pikeas,
+@PranavRaoUT, @pyrodogg, @rnmehta726, @Sagi, @stgraber, @tallica and @Tofil.
 
 It also stands on a few libraries that make maintaining it far easier:
 
