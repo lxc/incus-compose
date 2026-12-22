@@ -10,9 +10,8 @@ set -euo pipefail
 # the ovn-cluster image; those three form the OVN DB + Incus cluster. CI jobs
 # running on the runner talk to the cluster through the L2 node addresses on
 # the L1 internal network, or through the runner user's local-https remote,
-# which cluster-up points at the bootstrap node. When the ephemeral runner is
-# destroyed, the cluster
-# dies with it - nothing leaks onto the host.
+# which runner-incus-group points at the bootstrap node. When the ephemeral
+# runner is destroyed, the cluster dies with it - nothing leaks onto the host.
 #
 # The nesting chain:
 #
@@ -342,7 +341,7 @@ INCUS_JOIN_TOKEN=${token}"
 wait_for_file() {
     local name="$1" path="$2" timeout="${3:-180}"
     local waited=0
-    until incus exec "${name}" test -f "${path}" 2>/dev/null; do
+    until incus exec "${name}" -- test -f "${path}" 2>/dev/null; do
         if [[ "${waited}" -ge "${timeout}" ]]; then
             die "${path} never appeared on ${name}"
         fi
@@ -424,28 +423,6 @@ fi
 
 # Seed a network=none OVN network for capability detection.
 incus exec node1 -- incus network create ic-ovn-seed --type=ovn network=none 2>/dev/null || true
-
-# Trust the runner user's client certificate on all three nodes so CI jobs
-# can reach the cluster over HTTPS.
-runner_home="$(getent passwd runner | cut -d: -f6)"
-if [[ -f "${runner_home}/.config/incus/client.crt" ]]; then
-    for name in "${NODE_NAMES[@]}"; do
-        incus file push "${runner_home}/.config/incus/client.crt" "${name}/root/client.crt"
-        incus exec "${name}" -- incus config trust add-certificate /root/client.crt --restricted=false 2>/dev/null || true
-        incus exec "${name}" -- rm -f /root/client.crt
-    done
-
-    # The local-https remote for jobs that ask for it through INCUS_REMOTE -
-    # the CI workflows run with it set - pointing at the cluster's bootstrap
-    # node. This is the role the nested daemon's gateway plays in the
-    # standalone runner images. Removed and re-added on every boot because
-    # the client caches the server's certificate under the remote's name.
-    # --accept-certificate because the prompt cannot be answered from a unit.
-    if ! su -l runner -c "incus remote remove local-https >/dev/null 2>&1 || true;
-        incus remote add local-https 'https://${NODE_IPS[0]}:8443' --accept-certificate"; then
-        log "warning: could not add the local-https remote"
-    fi
-fi
 
 # --- Ready --------------------------------------------------------------------
 
@@ -552,11 +529,12 @@ else
     rm -f "${podman_conf}"
 fi
 
-echo "==> Adding the boot-time group check"
+echo "==> Adding the boot-time runner user setup"
 
-# Same as garm-image.sh: ensure the runner user can reach the management
-# daemon's socket, and trust its client certificate. The cluster nodes trust
-# the certificate separately in cluster-up.
+# Same as garm-image.sh: everything that has to do with the runner user happens
+# here, after waiting for the user. The unit runs after cluster-up.service -
+# the nodes must exist before the certificate can be trusted on them - and
+# before cloud-final.service, where GARM starts the runner.
 cat >/usr/local/sbin/runner-incus-group <<'RUNNER_GROUP_EOF'
 #!/bin/sh
 set -eu
@@ -584,15 +562,41 @@ if ! incus config trust add-certificate "${runner_home}/.config/incus/client.crt
     --restricted=false >/dev/null 2>&1; then
     echo "Warning: could not trust ${runner_home}/.config/incus/client.crt" >&2
 fi
+
+# The cluster nodes trust the same certificate, so CI jobs reach them over
+# HTTPS. cluster-up formed them before this unit runs and recorded them in
+# /etc/cluster-ready.
+ready=/etc/cluster-ready
+node1_url="$(sed -n 's/^node1: //p' "${ready}" 2>/dev/null || true)"
+if [ -z "${node1_url}" ]; then
+    echo "Error: ${ready} missing or incomplete - cluster-up did not finish" >&2
+    exit 1
+fi
+
+grep -o '^node[0-9][0-9]*' "${ready}" | while read -r name; do
+    incus file push "${runner_home}/.config/incus/client.crt" "${name}/root/client.crt"
+    incus exec "${name}" -- incus config trust add-certificate /root/client.crt --restricted=false 2>/dev/null || true
+    incus exec "${name}" -- rm -f /root/client.crt
+done
+
+# The local-https remote for jobs that ask for it through INCUS_REMOTE - the
+# CI workflows run with it set - pointing at the cluster's bootstrap node.
+# Removed and re-added on every boot because the client caches the server's
+# certificate under the remote's name. --accept-certificate because the prompt
+# cannot be answered from a unit.
+if ! su -l runner -c "incus remote remove local-https >/dev/null 2>&1 || true;
+    incus remote add local-https '${node1_url}' --accept-certificate"; then
+    echo "Warning: could not add the local-https remote" >&2
+fi
 RUNNER_GROUP_EOF
 
 chmod 755 /usr/local/sbin/runner-incus-group
 
 cat >/etc/systemd/system/runner-incus-group.service <<'UNIT_EOF'
 [Unit]
-Description=Make sure the runner user can reach the management Incus daemon
-After=cloud-config.service incus.socket
-Before=cluster-up.service cloud-final.service
+Description=Make sure the runner user can reach the management daemon and the cluster nodes
+After=cloud-config.service incus.socket cluster-up.service
+Before=cloud-final.service
 
 [Service]
 Type=oneshot

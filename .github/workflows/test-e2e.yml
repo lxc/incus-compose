@@ -8,18 +8,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Each target has its own garm runner (labels: incus + stable/custom/lts/daily),
-# so only one run at a time per runner.
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
 env:
   # Build with exactly the Go that setup-go installed; go.mod only states the minimum.
   GOTOOLCHAIN: local
   REPORTS_DIR: reports
   PROJECT_ROOT: ${{ github.workspace }}
-  INCUS_COMPOSE_NETWORK_UPLINK: "incusbr0"
   TEST_PROCS: ${{ vars.TEST_PROCS || '8' }}
 
 jobs:
