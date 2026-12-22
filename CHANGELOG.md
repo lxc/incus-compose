@@ -11,7 +11,7 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
-## [Unreleased]
+## [v1.5.0] - 2026-12-22
 
 ### Added
 

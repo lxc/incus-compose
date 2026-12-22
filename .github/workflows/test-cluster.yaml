@@ -1,0 +1,97 @@
+name: Test Cluster
+
+on:
+  workflow_dispatch:
+
+env:
+  # Build with exactly the Go that setup-go installed; go.mod only states the minimum.
+  GOTOOLCHAIN: local
+  REPORTS_DIR: reports
+  PROJECT_ROOT: ${{ github.workspace }}
+  TEST_PROCS: ${{ vars.TEST_PROCS || '8' }}
+
+jobs:
+  test-cluster:
+    runs-on:
+      - incus
+      - cluster
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      checks: write # publish JUnit results as a check run
+    env:
+      INCUS_REMOTE: local-https
+      INCUS_COMPOSE_IMAGE_CACHE: incus-compose-tests-cache
+      NO_COLOR: 1
+      INCUS_COMPOSE_TEST_E2E: 1
+      # testlib builds the CLI with -cover and points the subprocess here.
+      INCUS_COMPOSE_TEST_COVERDIR: ${{ github.workspace }}/reports/covdata
+      INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT: "5m"
+      INCUS_COMPOSE_UP_TIMEOUT: "5m"
+      INCUS_COMPOSE_DOWN_TIMEOUT: "2m"
+      INCUS_COMPOSE_ALLOW_LOCAL_STORAGE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Incus version
+        run: |
+          incus version
+
+      - name: Set version
+        run: |
+          mkdir -p "$REPORTS_DIR"
+          sha="${{ github.sha }}"
+          short="${sha:0:7}"
+          echo "VERSION=${short}" >> "$GITHUB_ENV"
+
+      - name: Build containers
+        run: |
+          echo "Using VERSION: ${VERSION}"
+          just run -f container/build.yaml build --os-env
+          just run healthd down --force || true
+          just run --trace healthd up
+          just run healthd status
+
+          just run dns down --force || true
+          just run --trace dns up
+          just run dns status
+
+      - name: Test
+        run: |
+          echo "Using VERSION: ${VERSION}"
+          mkdir -p "$REPORTS_DIR" "$INCUS_COMPOSE_TEST_COVERDIR"
+
+          gotestsum \
+            --packages="./..." \
+            --junitfile "$REPORTS_DIR/junit.xml" \
+            --jsonfile="$REPORTS_DIR/test.json" \
+            --post-run-command "bash -c 'echo; echo Slowest tests; gotestsum tool slowest --num=10 --jsonfile=$REPORTS_DIR/test.json'" \
+            -- -ldflags="-X github.com/lxc/incus-compose/cmd/incus-compose/version.Version=v${VERSION#v} -X github.com/lxc/incus-compose/internal/testlib.version=v${VERSION#v}" \
+               -count=1 -parallel "$TEST_PROCS" -timeout 35m \
+               -cover -covermode=atomic -coverpkg ./... -v \
+               -args -test.gocoverdir="$INCUS_COMPOSE_TEST_COVERDIR" 2>&1
+
+      - name: Publish test results
+        if: always()
+        uses: dorny/test-reporter@v3
+        with:
+          name: Go Tests (cluster)
+          path: ${{ env.REPORTS_DIR }}/junit.xml
+          reporter: java-junit
+          fail-on-error: false
+
+      # always(), or a failing suite reports no coverage at all.
+      - name: Publish coverage
+        if: always()
+        run: |
+          go tool covdata textfmt -i="$INCUS_COMPOSE_TEST_COVERDIR" -o "$REPORTS_DIR/cover.out"
+
+          {
+            echo '# Coverage'
+            echo
+            echo '```'
+            just cover "$REPORTS_DIR/cover.out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
