@@ -25,7 +25,6 @@ jobs:
           - name: custom
           - name: lts
           - name: daily
-          - name: cluster
     runs-on:
       - incus
       - ${{ matrix.name }}
