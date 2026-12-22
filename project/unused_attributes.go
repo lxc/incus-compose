@@ -170,15 +170,17 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "networks", "*", "use_service_name_alias"),
 
 	// volumes: type, source, target, read_only, bind, tmpfs, volume.
-	// consistency, bind.propagation, bind.recursive, bind.selinux,
-	// bind.create_host_path, volume.labels, volume.nocopy, volume.subpath,
-	// tmpfs.mode, tmpfs.size, image, image.subpath are not honored.
+	// bind.create_host_path defaults to true (a no-op matching incus-compose
+	// behavior); consistency, bind.propagation, bind.recursive, bind.selinux,
+	// volume.labels, volume.nocopy, volume.subpath, tmpfs.mode, tmpfs.size,
+	// image, image.subpath are not honored.
 	tree.NewPath("services", "*", "volumes"),
 	tree.NewPath("services", "*", "volumes", "[]", "type"),
 	tree.NewPath("services", "*", "volumes", "[]", "source"),
 	tree.NewPath("services", "*", "volumes", "[]", "target"),
 	tree.NewPath("services", "*", "volumes", "[]", "read_only"),
 	tree.NewPath("services", "*", "volumes", "[]", "bind"),
+	tree.NewPath("services", "*", "volumes", "[]", "bind", "create_host_path"),
 	tree.NewPath("services", "*", "volumes", "[]", "tmpfs"),
 	tree.NewPath("services", "*", "volumes", "[]", "volume"),
 
