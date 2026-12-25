@@ -2,15 +2,19 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/internal/testlib"
+	"github.com/lxc/incus-compose/shared"
 )
 
 func TestDownFlags(t *testing.T) {
@@ -228,6 +232,76 @@ func TestE2EExternalVolume(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, volumes(), "photos", "down --volumes must keep the external volume")
+}
+
+// TestE2EDownGoneExternalNetwork verifies down still plans and removes the
+// project when an external network a service holds a static IP on has been
+// deleted out of band, and that up then fails with the network not-found
+// rather than the static IP message.
+func TestE2EDownGoneExternalNetwork(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	netName := "ic-gone-" + strings.ToLower(shared.RandString(6))
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": fmt.Sprintf(`x-incus:
+  features.networks: "false"
+
+services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    x-incus:
+      oci.entrypoint: sh
+    networks:
+      ext:
+        ipv4_address: 10.233.0.10
+
+networks:
+  ext:
+    external: true
+    name: %s
+`, netName),
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	// The external network lives in the default project, outside incus-compose.
+	require.NoError(t, conn.CreateNetwork(ctx, incusApi.ProjectDefaultName, incusApi.NetworksPost{
+		Name: netName,
+		Type: "bridge",
+		NetworkPut: incusApi.NetworkPut{Config: map[string]string{
+			"ipv4.address": "10.233.0.1/24",
+			"ipv6.address": "none",
+		}},
+	}, nil))
+	t.Cleanup(func() { _ = conn.DeleteNetwork(context.Background(), incusApi.ProjectDefaultName, netName) })
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	// Delete the instance and the network out of band, leaving the project
+	// behind with a compose file that still references the gone network.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "incus", "delete", "web-1", "--force")
+	require.NoError(t, err)
+	require.NoError(t, conn.DeleteNetwork(ctx, incusApi.ProjectDefaultName, netName))
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+	assert.NotContains(t, err.Error(), "cannot assign a static IP")
 }
 
 // TestE2EDownUnknownService verifies that down with an unknown service name

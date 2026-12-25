@@ -1986,8 +1986,9 @@ func TestInstanceNetworkDevices(t *testing.T) {
 		assert.Equal(t, gateway.String(), devices[0].Config.Extensions["ipv4.gateway"])
 	})
 
-	t.Run("static ip on a missing external network still errors", func(t *testing.T) {
+	t.Run("static ip on a missing external network skips the gateway check", func(t *testing.T) {
 		t.Parallel()
+		testlib.SkipNoExtension(t, shared.Incus73Extension, "For `gateway=none` on a network you need at least incus 7.3 or 7.0.2 LTS")
 
 		p := &types.Project{Networks: types.Networks{
 			"ext-missing": {External: true, Name: "ic-test-no-such-network"},
@@ -1998,9 +1999,10 @@ func TestInstanceNetworkDevices(t *testing.T) {
 			},
 		}}
 
-		_, _, err := instanceNetworkDevices(c, p, service, "")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "with no address")
+		devices, resources, err := instanceNetworkDevices(c, p, service, "")
+		require.NoError(t, err)
+		require.Len(t, devices, 1)
+		require.Len(t, resources, 1)
 	})
 
 	t.Run("ovn network driver and parent", func(t *testing.T) {

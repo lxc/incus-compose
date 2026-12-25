@@ -24,7 +24,12 @@ form.
   that the instance is still down, and a stop event leaves an action in flight
   alone instead of clobbering its state, which fired a second restart off the
   daemon's own stop event. (by @jochumdev)
-
+- `down` works again when an `external: true` network a service holds a static
+  IP on has been deleted out of band: planning skips the static IP gateway check
+  for a gone network instead of failing with
+  `cannot assign a static IP ... with no address`, so `down` removes what is
+  left, and `up` now fails with the network not-found rather than that message.
+  (by @jochumdev)
 - Short-form `tmpfs` entries (`tmpfs: /run:size=256m`) now parse the path and
   options like docker compose, instead of mounting at a path that includes the
   options. The hardcoded 32 KiB size limit is gone, and unsupported options
