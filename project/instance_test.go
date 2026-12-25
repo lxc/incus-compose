@@ -2982,6 +2982,52 @@ func TestInstanceVolumeDevices(t *testing.T) {
 		assert.Equal(t, "/cache", devices[0].Config.Tmpfs.Path)
 	})
 
+	t.Run("tmpfs short form", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Tmpfs: types.StringList{"/short-size:size=16m", "/short-plain"},
+		}}
+
+		devices, _, _, err := instanceVolumeDevices(c, &types.Project{}, service, nil, "", "")
+		require.NoError(t, err)
+		require.Len(t, devices, 2)
+		assert.Equal(t, client.InstanceDeviceTypeTmpfs, devices[0].Config.DeviceType)
+		assert.Equal(t, "/short-size", devices[0].Config.Tmpfs.Path)
+		assert.Equal(t, "16777216", devices[0].Config.Tmpfs.Size)
+		assert.Equal(t, "/short-plain", devices[1].Config.Tmpfs.Path)
+		assert.Empty(t, devices[1].Config.Tmpfs.Size)
+	})
+
+	t.Run("tmpfs short form unsupported option", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		c := client.NewOfflineClient(t.Context(), "test",
+			client.ClientLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		)
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Tmpfs: types.StringList{"/foo:size=1g,ro"},
+		}}
+
+		devices, _, _, err := instanceVolumeDevices(c, &types.Project{}, service, nil, "", "")
+		require.NoError(t, err)
+		require.Len(t, devices, 1)
+		assert.Equal(t, "/foo", devices[0].Config.Tmpfs.Path)
+		assert.Equal(t, "1073741824", devices[0].Config.Tmpfs.Size)
+		assert.Contains(t, logs.String(), "Ignoring unsupported tmpfs option")
+		assert.Contains(t, logs.String(), "option=ro")
+	})
+
+	t.Run("tmpfs short form invalid size", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Tmpfs: types.StringList{"/foo:size=abc"},
+		}}
+
+		_, _, _, err := instanceVolumeDevices(c, &types.Project{}, service, nil, "", "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `invalid tmpfs size "abc" for service "web"`)
+	})
+
 	t.Run("bind directory", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

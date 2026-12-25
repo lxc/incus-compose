@@ -1408,19 +1408,41 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 		}
 	}
 
-	// Another declaration for tmpfs devices.
+	// Another declaration for tmpfs devices. Short-form entries read
+	// "path:opt1,opt2": docker compose cuts on the first ':' and the daemon
+	// splits the remaining options on ','.
 	if len(service.Tmpfs) > 0 {
-		for idx, tmpfsPath := range service.Tmpfs {
-			devices = append(devices, client.InstanceDevice{
+		for idx, entry := range service.Tmpfs {
+			path, options, _ := strings.Cut(entry, ":")
+			dev := client.InstanceDevice{
 				Name: fmt.Sprintf("tmpfs-%d", idx),
 				Config: client.InstanceDeviceConfig{
 					DeviceType: client.InstanceDeviceTypeTmpfs,
 					Tmpfs: client.InstanceDeviceTmpfsConfig{
-						Path: tmpfsPath,
-						Size: strconv.FormatInt(32*1024, 10),
+						Path: path,
 					},
 				},
-			})
+			}
+			for _, opt := range strings.Split(options, ",") {
+				if opt == "" {
+					continue
+				}
+				key, value, _ := strings.Cut(opt, "=")
+				if key != "size" {
+					c.LogWarn("Ignoring unsupported tmpfs option", "service", service.Name, "option", opt)
+					continue
+				}
+				// UnitBytes parses "16m" and friends through UnmarshalJSON, the
+				// same parser compose-go runs for the long form at load time.
+				var size types.UnitBytes
+				err := json.Unmarshal([]byte(strconv.Quote(value)), &size)
+				if err != nil {
+					errs = errors.Join(errs, fmt.Errorf("invalid tmpfs size %q for service %q: %w", value, service.Name, err))
+					continue
+				}
+				dev.Config.Tmpfs.Size = strconv.FormatInt(int64(size), 10)
+			}
+			devices = append(devices, dev)
 		}
 	}
 

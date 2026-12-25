@@ -25,6 +25,11 @@ form.
   alone instead of clobbering its state, which fired a second restart off the
   daemon's own stop event. (by @jochumdev)
 
+- Short-form `tmpfs` entries (`tmpfs: /run:size=256m`) now parse the path and
+  options like docker compose, instead of mounting at a path that includes the
+  options. The hardcoded 32 KiB size limit is gone, and unsupported options
+  warn. (by @jochumdev)
+
 ## [v1.5.1] - 2026-12-22
 
 ### Fixed
