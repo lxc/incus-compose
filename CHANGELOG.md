@@ -17,6 +17,14 @@ form.
 
 - `down --volumes` also accepts the short form `-v`. (by @jochumdev)
 
+### Fixed
+
+- `ic-healthd` no longer restarts a running instance a backoff after
+  `incus restart`: a restart queued by a stop event now verifies at fire time
+  that the instance is still down, and a stop event leaves an action in flight
+  alone instead of clobbering its state, which fired a second restart off the
+  daemon's own stop event. (by @jochumdev)
+
 ## [v1.5.1] - 2026-12-22
 
 ### Fixed
