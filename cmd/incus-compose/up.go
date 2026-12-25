@@ -451,7 +451,7 @@ func newUpCommand() *cli.Command {
 					c.LogError("Finding healthd", "error", herr)
 					return errLogged.Wrap(herr)
 				}
-				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, hc.IncusProject(), 9153)
+				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, hc.IncusProject(), 9153, os.Getenv("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"))
 				if err != nil {
 					c.LogError("Waiting for healthd to be ready", "error", err)
 					return errLogged.Wrap(err)
@@ -463,7 +463,7 @@ func newUpCommand() *cli.Command {
 					c.LogError("Finding the dns daemon", "error", derr)
 					return errLogged.Wrap(derr)
 				}
-				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, proj, 9153)
+				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, proj, 9153, os.Getenv("INCUS_COMPOSE_DNS_HTTP_TOKEN"))
 				if err != nil {
 					c.LogError("Waiting for the dns daemon to be ready", "error", err)
 					return errLogged.Wrap(err)

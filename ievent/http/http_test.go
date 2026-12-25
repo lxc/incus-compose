@@ -2,12 +2,15 @@ package http
 
 import (
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	incusapi "github.com/lxc/incus/v7/shared/api"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lxc/incus-compose/ievent/iutil"
 )
@@ -68,4 +71,63 @@ func TestReadinessNamesWhichHalfIsMissing(t *testing.T) {
 	w = httptest.NewRecorder()
 	p.serveReady(w, httptest.NewRequestWithContext(t.Context(), "GET", "/ready", nil))
 	assert.Contains(t, w.Body.String(), "nothing published yet")
+}
+
+// TestLastEventTimestampUpdatedOnHandle checks the gauge moves when an event
+// walks through. The zero-value startup property comes from the Prometheus
+// client, not from our code, so it is not asserted here: promauto metrics are
+// package-global and a prior test may already have set the gauge.
+func TestLastEventTimestampUpdatedOnHandle(t *testing.T) {
+	t.Parallel()
+
+	p := New(slog.Default())
+	p.next = func(_ *iutil.Event) {}
+
+	before := testutil.ToFloat64(lastEventTimestamp)
+
+	send(p, iutil.ActionConnected, iutil.ChainCold)
+
+	got := testutil.ToFloat64(lastEventTimestamp)
+	assert.Greater(t, got, float64(0))
+	assert.LessOrEqual(t, got, float64(time.Now().Unix()))
+	assert.GreaterOrEqual(t, got, before)
+}
+
+// TestRequireTokenRejectsMissingAndWrongToken checks the middleware answers
+// 401 without a header and with a wrong token, and passes the right one through.
+func TestRequireTokenRejectsMissingAndWrongToken(t *testing.T) {
+	t.Parallel()
+
+	p := New(slog.Default(), Token("secret"))
+	p.next = func(_ *iutil.Event) {}
+
+	handler := p.requireToken(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// No header.
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil))
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+	// Wrong token.
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+	// Wrong scheme.
+	req = httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil)
+	req.Header.Set("Authorization", "Basic secret")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+	// Right token.
+	req = httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
 }

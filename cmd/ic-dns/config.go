@@ -60,9 +60,10 @@ type config struct {
 	ProjectMarkerValue string
 
 	// Where to serve it.
-	DNSAddr  string
-	HTTPAddr string
-	Forward  []string
+	DNSAddr   string
+	HTTPAddr  string
+	HTTPToken string
+	Forward   []string
 
 	// AllowTransfer is who may ask for a zone transfer, as CIDR prefixes. Empty
 	// allows nobody, so a transfer is opt-in here as well as at the zone.
@@ -143,11 +144,14 @@ func (c config) endpoint() string {
 	return ""
 }
 
-// redacted is this config with the token replaced by its length, so a startup
-// log says whether a secret arrived and in what shape. An empty one stays empty.
+// redacted is this config with the tokens replaced by their length, so a
+// startup log says whether a secret arrived and in what shape. Empty stays empty.
 func (c config) redacted() config {
 	if c.Token != "" {
 		c.Token = fmt.Sprintf("<redacted-(%d)>", len(c.Token))
+	}
+	if c.HTTPToken != "" {
+		c.HTTPToken = fmt.Sprintf("<redacted-(%d)>", len(c.HTTPToken))
 	}
 
 	return c

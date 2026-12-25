@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
@@ -292,6 +293,11 @@ func (p *Plugin) Run(ctx context.Context) error {
 	}
 }
 
+// healthSeries tracks the (project, instance) label pairs currently exported
+// on instanceHealth, so updateInstanceMetrics can delete the ones that left
+// the map. Only ever touched from Run's goroutine.
+var healthSeries = map[string]struct{}{}
+
 func updateInstanceMetrics(instances map[string]*instance) {
 	counts := map[string]int{
 		shared.HealthStatusHealthy:   0,
@@ -301,7 +307,9 @@ func updateInstanceMetrics(instances map[string]*instance) {
 		shared.HealthStatusUnknown:   0,
 	}
 
-	for _, inst := range instances {
+	seen := make(map[string]struct{}, len(instances))
+
+	for key, inst := range instances {
 		status := inst.status
 		if status == "" {
 			status = shared.HealthStatusUnknown
@@ -310,9 +318,24 @@ func updateInstanceMetrics(instances map[string]*instance) {
 		if _, ok := counts[status]; ok {
 			counts[status]++
 		}
+
+		instanceHealth.WithLabelValues(inst.project, inst.name).Set(healthValue(status))
+		seen[key] = struct{}{}
 	}
 
 	for status, count := range counts {
 		instancesGauge.WithLabelValues(status).Set(float64(count))
 	}
+
+	// Delete series for instances that left the map since the last call.
+	for key := range healthSeries {
+		if _, ok := seen[key]; !ok {
+			project, name, _ := strings.Cut(key, "/")
+			instanceHealth.DeleteLabelValues(project, name)
+			lastCheckTimestamp.DeleteLabelValues(project, name)
+			checkDuration.DeleteLabelValues(project, name)
+		}
+	}
+
+	healthSeries = seen
 }

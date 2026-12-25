@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -94,6 +95,7 @@ const (
 	envDebug             = "environment.INCUS_COMPOSE_HEALTHD_DEBUG"
 	envTrace             = "environment.INCUS_COMPOSE_HEALTHD_TRACE"
 	envHealthdMetrics    = "environment.INCUS_COMPOSE_HEALTHD_METRICS"
+	envHTTPToken         = "environment.INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"
 )
 
 // healthdSettings builds this run's healthd settings from flags, compose configuration and defaults.
@@ -122,6 +124,10 @@ func healthdSettings(params healthdParams, incusURL string, debug bool) map[stri
 		settings[envHealthdMetrics] = "false"
 	} else {
 		settings[envHealthdMetrics] = "true"
+	}
+
+	if token := os.Getenv("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"); token != "" {
+		settings[envHTTPToken] = token
 	}
 
 	maps.Copy(settings, params.xIncus)

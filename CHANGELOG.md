@@ -16,6 +16,9 @@ form.
 ### Added
 
 - `down --volumes` also accepts the short form `-v`. (by @jochumdev)
+- `ic-healthd` and `ic-dns` expose per-instance health, check timing, and event
+  liveness metrics on `/metrics`, and accept an optional `--http-token` bearer
+  token to protect the HTTP endpoints. (by @jochumdev)
 
 ### Fixed
 

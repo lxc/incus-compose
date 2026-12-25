@@ -55,7 +55,7 @@ func chain(logger *slog.Logger, cfg *config) ([]iutil.Plugin, []runner) {
 		checker.Serveable(serveable(cfg)),
 		checker.Metrics(cfg.Metrics),
 	))
-	add(http.New(logger, http.Listen(cfg.HTTPAddr), http.Metrics(cfg.Metrics)))
+	add(http.New(logger, http.Listen(cfg.HTTPAddr), http.Metrics(cfg.Metrics), http.Token(cfg.HTTPToken)))
 
 	runners := []runner{}
 

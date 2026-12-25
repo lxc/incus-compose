@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/urfave/cli/v3"
@@ -73,7 +74,11 @@ func newDNSStatusCommand() *cli.Command {
 			var metricsBody string
 
 			if state.IncusInstance.Status == "Running" {
-				status, metricsBody = fetchSidecarStatus(ctx, target.instance.IncusName(), target.client.IncusProject(), cmd.Int("port"), cmd.Bool("metrics"))
+				token := os.Getenv("INCUS_COMPOSE_DNS_HTTP_TOKEN")
+				if token == "" {
+					token = os.Getenv("DNS_HTTP_TOKEN")
+				}
+				status, metricsBody = fetchSidecarStatus(ctx, target.instance.IncusName(), target.client.IncusProject(), cmd.Int("port"), cmd.Bool("metrics"), token)
 			}
 
 			return renderSidecarStatus(cmd.Root().Writer, cmd.String("format"), status, ipv4, ipv6, metricsBody)
