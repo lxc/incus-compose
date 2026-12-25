@@ -11,6 +11,12 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [Unreleased]
+
+### Added
+
+- `down --volumes` also accepts the short form `-v`. (by @jochumdev)
+
 ## [v1.5.1] - 2026-12-22
 
 ### Fixed

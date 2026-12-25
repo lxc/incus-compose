@@ -259,8 +259,9 @@ func newDownCommand() *cli.Command {
 				Usage: "Remove the project",
 			},
 			&cli.BoolFlag{
-				Name:  "volumes",
-				Usage: `Also delete volumes`,
+				Name:    "volumes",
+				Aliases: []string{"v"},
+				Usage:   `Also delete volumes`,
 			},
 			&cli.StringFlag{
 				Name:    "rmi",
