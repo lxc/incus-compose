@@ -917,6 +917,17 @@ func recreateStaleInstances(ctx context.Context, p *project.Project, c *client.C
 					continue
 				}
 
+				// A tag and a digest pinning the same image get different aliases
+				// but resolve to one fingerprint. Delete removes by fingerprint,
+				// so the old alias goes only when the new image is a different one.
+				curImg, ok := cur.(*client.Image)
+				if ok {
+					err = curImg.Ensure(ctx)
+					if err == nil && curImg.State().IncusAlias != nil && curImg.State().IncusAlias.Target == base {
+						continue
+					}
+				}
+
 				oldImages = append(oldImages, img)
 			}
 		}
