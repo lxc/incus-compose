@@ -38,6 +38,9 @@ form.
   `ic-dns` and `ic-healthd` sidecars together with the project, instead of
   leaving them valid in the server-wide trust store after the project is gone.
   (by @jochumdev)
+- `down` shows a warning instead of a red error for a volume on a node-local
+  storage pool that was already deleted, like it already does for instances,
+  networks and volumes on remote pools. (by @jochumdev)
 
 ## [v1.5.1] - 2026-12-22
 

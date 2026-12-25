@@ -260,7 +260,9 @@ func (r *StorageVolume) get(ctx context.Context, target string) error {
 
 			if len(matches) == 0 {
 				r.clearState()
-				return ErrNotFound.WithResource(r)
+				// Already gone reads as a warning during down, like the 404
+				// path below and the instance and network lookups do.
+				return ErrNotFound.WithResource(r).WithSeverity(SeverityWarn)
 			}
 
 			if len(matches) > 1 {
