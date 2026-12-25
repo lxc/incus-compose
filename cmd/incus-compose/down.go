@@ -228,8 +228,24 @@ func down(ctx context.Context, p *project.Project, c *client.Client, args downAr
 	}
 
 	if args.Project {
+		// The trust store is server-wide and outlives the project: revoke the
+		// sidecar certificates before it goes. They match by project-derived
+		// name, so this only ever removes this project's own — even when a
+		// plain down already deleted the sidecar instances.
+		global := c.IncusProject() == c.Global().GlobalProject()
+		err := healthdRevokeCert(ctx, c, global)
+		if err != nil {
+			c.LogWarn("Revoking the healthd certificate", "error", err)
+			errDel = errors.Join(errDel, err)
+		}
+		err = dnsRevokeCert(ctx, c, false)
+		if err != nil {
+			c.LogWarn("Revoking the dns certificate", "error", err)
+			errDel = errors.Join(errDel, err)
+		}
+
 		c.LogDebug("Deleting the project")
-		err := c.Global().DeleteProject(c.Project(), true)
+		err = c.Global().DeleteProject(c.Project(), true)
 		if err != nil {
 			c.LogError("Deleting the project", "error", err)
 			return errLogged.Wrap(err)

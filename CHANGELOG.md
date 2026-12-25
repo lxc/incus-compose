@@ -34,6 +34,10 @@ form.
   options like docker compose, instead of mounting at a path that includes the
   options. The hardcoded 32 KiB size limit is gone, and unsupported options
   warn. (by @jochumdev)
+- `down --project` revokes the trust-store certificates of the project's own
+  `ic-dns` and `ic-healthd` sidecars together with the project, instead of
+  leaving them valid in the server-wide trust store after the project is gone.
+  (by @jochumdev)
 
 ## [v1.5.1] - 2026-12-22
 
