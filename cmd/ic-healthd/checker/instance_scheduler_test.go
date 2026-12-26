@@ -537,11 +537,15 @@ func TestCheckResultRetriesExhaustedRestarts(t *testing.T) {
 
 	inst := s.add("web-1", testConfig())
 	inst.failures = inst.config.retries - 1
+	// A start event cleared an earlier stop-queued restart without touching
+	// the flag; the escalation must not inherit it.
+	inst.onlyIfStopped = true
 
 	now := time.Now()
 	s.result(s.checked(t, inst, errors.New("exit 1")))
 
 	require.Equal(t, instanceActionRestart, inst.action)
+	require.False(t, inst.onlyIfStopped, "an escalation cycles the instance whether it is up or down")
 	require.Zero(t, inst.failures, "the next round is judged on its own")
 	require.Equal(t, 60*time.Second, inst.restartDelay, "the delay doubles for the restart after this one")
 	requireDue(t, inst, now, 30*time.Second)
@@ -637,6 +641,7 @@ func TestCheckResultNotRunningIsNotAVerdict(t *testing.T) {
 	// A stop event may never arrive, so the check path queues the restart
 	// itself rather than waiting for one.
 	require.Equal(t, instanceActionRestart, inst.action)
+	require.True(t, inst.onlyIfStopped, "the check found it down, so the restart is for a down instance")
 	requireDue(t, inst, now, baseRestartDelay(inst.config))
 
 	// It is still not a health verdict, but the daemon owns the key: leaving
@@ -786,6 +791,50 @@ func TestRestartResultBackoffIsCapped(t *testing.T) {
 	s.result(s.restarted(t, inst, errors.New("start failed")))
 
 	require.Equal(t, maxRestartDelay, inst.restartDelay, "the delay may not grow past the cap")
+}
+
+// TestRestartResultFailureKeepsTheQueueReason pins that a re-queued restart
+// keeps what it was queued for: one queued for a down instance stays
+// moot-if-running, so a failure must not turn it into a cycle of whatever
+// is running at the next fire.
+func TestRestartResultFailureKeepsTheQueueReason(t *testing.T) {
+	t.Parallel()
+
+	s := newScheduler(t)
+
+	inst := s.add("web-1", testConfig())
+	inst.onlyIfStopped = true
+
+	s.result(s.restarted(t, inst, errors.New("start failed")))
+
+	require.Equal(t, instanceActionRestart, inst.action)
+	require.True(t, inst.onlyIfStopped)
+}
+
+// TestMootRestartResultFoldsAsStarted pins the fold half of the fire-time
+// check: a restart that found the instance running again leaves it the way
+// a start event leaves it, and reports no restart.
+func TestMootRestartResultFoldsAsStarted(t *testing.T) {
+	t.Parallel()
+
+	s := newScheduler(t)
+
+	inst := s.add("web-1", testConfig())
+	inst.action = instanceActionRestart
+	inst.onlyIfStopped = true
+
+	res := s.restarted(t, inst, nil)
+	res.moot = true
+
+	now := time.Now()
+	s.result(res)
+
+	require.Equal(t, instanceIdle, inst.state)
+	require.Equal(t, instanceActionCheck, inst.action)
+	require.True(t, inst.config.running)
+	require.WithinDuration(t, now, inst.due, time.Second, "a returning instance is checked at once")
+	require.Nil(t, inst.actionContext, "the action's slot is freed")
+	require.True(t, inst.actionDeadline.IsZero())
 }
 
 func TestRestartResultSuccessReentersTheStartPeriod(t *testing.T) {
@@ -965,6 +1014,7 @@ func TestStoppedSchedulesARestartWithBackoff(t *testing.T) {
 
 	require.Equal(t, instanceIdle, inst.state)
 	require.Equal(t, instanceActionRestart, inst.action)
+	require.True(t, inst.onlyIfStopped, "a stop queues a restart for a down instance, not a cycle of a running one")
 	requireDue(t, inst, now, 30*time.Second)
 	require.Equal(t, 60*time.Second, inst.restartDelay,
 		"a crash loop has to back off, so every stop widens the window")
@@ -1023,6 +1073,43 @@ func TestStoppedTwiceKeepsTheFirstSchedule(t *testing.T) {
 
 	require.Equal(t, due, inst.due, "a repeat stop must not push the restart further out")
 	require.Equal(t, delay, inst.restartDelay, "nor double the backoff twice for one crash")
+}
+
+// TestStoppedLeavesAnActionInFlightAlone pins that a stop event cannot
+// desync an action in flight: its result says what comes next, and the
+// scheduler must never see an idle instance with a due restart, which is
+// what fired a second restart off the daemon's own stop event.
+func TestStoppedLeavesAnActionInFlightAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []instanceState{instanceChecking, instanceRestarting} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+
+			s := newScheduler(t)
+
+			inst := s.add("web-1", testConfig())
+			if state == instanceRestarting {
+				inst.action = instanceActionRestart
+			}
+			deadline := time.Now().Add(time.Minute)
+			s.running(t, inst, state, deadline)
+
+			live := inst.actionContext
+			due := inst.due
+
+			s.event(incusApi.EventLifecycleInstanceStopped, "web-1")
+
+			require.Equal(t, state, inst.state)
+			require.Same(t, live, inst.actionContext)
+			require.Equal(t, due, inst.due)
+			require.Equal(t, deadline, inst.actionDeadline)
+
+			s.run()
+			require.Equal(t, state, inst.state, "the scheduler must not see an idle instance and fire")
+			s.silent(t)
+		})
+	}
 }
 
 func TestStoppedWithoutAPolicyDropsTheInstance(t *testing.T) {

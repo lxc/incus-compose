@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/internal/testlib"
+	"github.com/lxc/incus-compose/shared"
 )
 
 func TestDownFlags(t *testing.T) {
@@ -228,6 +233,181 @@ func TestE2EExternalVolume(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, volumes(), "photos", "down --volumes must keep the external volume")
+}
+
+// TestE2EDownGoneExternalNetwork verifies down still plans and removes the
+// project when an external network a service holds a static IP on has been
+// deleted out of band, and that up then fails with the network not-found
+// rather than the static IP message.
+func TestE2EDownGoneExternalNetwork(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	netName := "ic-gone-" + strings.ToLower(shared.RandString(6))
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": fmt.Sprintf(`x-incus:
+  features.networks: "false"
+
+services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    x-incus:
+      oci.entrypoint: sh
+    networks:
+      ext:
+        ipv4_address: 10.233.0.10
+
+networks:
+  ext:
+    external: true
+    name: %s
+`, netName),
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	// The external network lives in the default project, outside incus-compose.
+	require.NoError(t, conn.CreateNetwork(ctx, incusApi.ProjectDefaultName, incusApi.NetworksPost{
+		Name: netName,
+		Type: "bridge",
+		NetworkPut: incusApi.NetworkPut{Config: map[string]string{
+			"ipv4.address": "10.233.0.1/24",
+			"ipv6.address": "none",
+		}},
+	}, nil))
+	t.Cleanup(func() { _ = conn.DeleteNetwork(context.Background(), incusApi.ProjectDefaultName, netName) })
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	// Delete the instance and the network out of band, leaving the project
+	// behind with a compose file that still references the gone network.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "incus", "delete", "web-1", "--force")
+	require.NoError(t, err)
+	require.NoError(t, conn.DeleteNetwork(ctx, incusApi.ProjectDefaultName, netName))
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+	assert.NotContains(t, err.Error(), "cannot assign a static IP")
+}
+
+// TestE2EDownProjectRevokesSidecarCerts verifies down --project revokes the
+// trust-store certificates of the project's own dns and healthd sidecars,
+// which the server-wide trust store would otherwise keep after the project
+// is gone.
+func TestE2EDownProjectRevokesSidecarCerts(t *testing.T) {
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := strings.ToLower(t.Name())
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `name: ` + pn + `
+x-incus-compose:
+  dns:
+    scope: project
+services:
+  web:
+    image: docker.io/library/busybox:glibc
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /www && echo web-ok > /www/index.html && httpd -f -v -p 8080 -h /www"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	// Background: cleanups run after t.Context() is canceled.
+	certs := func() (map[string]string, error) {
+		list, err := conn.GetCertificates(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]string, len(list))
+		for _, cert := range list {
+			out[cert.Name] = cert.Fingerprint
+		}
+		return out, nil
+	}
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--healthd-scope", "project")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	dnsCert := dnsCertName(c.IncusProject(), false)
+	healthdCert := healthdCertName(c.IncusProject(), false)
+
+	// A failed run must not leave the certificates on the shared server:
+	// delete them by name in cleanup, like restrictedCertificate does.
+	t.Cleanup(func() {
+		if testlib.KeepTestData() {
+			return
+		}
+		names, err := certs()
+		if err != nil {
+			return
+		}
+		for _, name := range []string{dnsCert, healthdCert} {
+			if fingerprint, ok := names[name]; ok {
+				_ = conn.DeleteCertificate(context.Background(), fingerprint)
+			}
+		}
+	})
+
+	// The sidecars enroll asynchronously: the certificate appears when the
+	// sidecar redeems its token, not when up mints it.
+	require.Eventually(t, func() bool {
+		names, err := certs()
+		if err != nil {
+			return false
+		}
+		_, dnsOK := names[dnsCert]
+		_, healthdOK := names[healthdCert]
+		return dnsOK && healthdOK
+	}, 90*time.Second, time.Second, "the sidecar certificates never reached the trust store")
+
+	// A plain down keeps the project and its volumes, so the certificates
+	// stay for the next up to reuse; only --project revokes them.
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down")
+	require.NoError(t, err)
+
+	names, err := certs()
+	require.NoError(t, err)
+	assert.Contains(t, names, dnsCert, "a plain down must keep the dns certificate")
+	assert.Contains(t, names, healthdCert, "a plain down must keep the healthd certificate")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err)
+
+	names, err = certs()
+	require.NoError(t, err)
+	assert.NotContains(t, names, dnsCert, "down --project must revoke the dns certificate")
+	assert.NotContains(t, names, healthdCert, "down --project must revoke the healthd certificate")
 }
 
 // TestE2EDownUnknownService verifies that down with an unknown service name

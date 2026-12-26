@@ -188,7 +188,7 @@ func TestInstanceRestartActionRestarts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, incusApi.Running, before.StatusCode)
 
-	res := instanceRestartAction(t.Context(), conn, project, name)
+	res := instanceRestartAction(t.Context(), conn, project, name, false)
 	require.Equal(t, instanceResultRestarted, res.kind)
 	require.NoError(t, res.err)
 
@@ -208,12 +208,37 @@ func TestInstanceRestartActionStartsAStoppedInstance(t *testing.T) {
 	name := testContainer(t, c, "web", nil, false)
 	conn, project := testConn(t, c), c.Project()
 
-	res := instanceRestartAction(t.Context(), conn, project, name)
+	res := instanceRestartAction(t.Context(), conn, project, name, true)
 	require.NoError(t, res.err)
 
 	state, _, err := conn.GetInstanceState(t.Context(), project, name)
 	require.NoError(t, err)
 	require.Equal(t, incusApi.Running, state.StatusCode)
+}
+
+// TestInstanceRestartActionLeavesARunningInstanceAlone pins the fix for a
+// restart queued by a stop event firing after someone else started the
+// instance: it must not force-stop what is running.
+func TestInstanceRestartActionLeavesARunningInstanceAlone(t *testing.T) {
+	t.Parallel()
+	testlib.SkipLocal(t)
+
+	c := testProject(t, "healthd-restart-moot-")
+	name := testContainer(t, c, "web", nil, true)
+	conn, project := testConn(t, c), c.Project()
+
+	before, _, err := conn.GetInstanceState(t.Context(), project, name)
+	require.NoError(t, err)
+	require.Equal(t, incusApi.Running, before.StatusCode)
+
+	res := instanceRestartAction(t.Context(), conn, project, name, true)
+	require.NoError(t, res.err)
+	require.True(t, res.moot, "a restart queued for a down instance is moot once it runs")
+
+	after, _, err := conn.GetInstanceState(t.Context(), project, name)
+	require.NoError(t, err)
+	require.Equal(t, incusApi.Running, after.StatusCode)
+	require.Equal(t, before.StartedAt, after.StartedAt, "the instance must not have been replaced")
 }
 
 // TestInstanceRestartActionRefusesAnIntentionalStop pins the one thing that must
@@ -226,7 +251,7 @@ func TestInstanceRestartActionRefusesAnIntentionalStop(t *testing.T) {
 	name := testContainer(t, c, "web", map[string]string{shared.HealthStoppedKey: "true"}, false)
 	conn, project := testConn(t, c), c.Project()
 
-	res := instanceRestartAction(t.Context(), conn, project, name)
+	res := instanceRestartAction(t.Context(), conn, project, name, true)
 
 	require.ErrorIs(t, res.err, ErrIntentionallyStopped)
 

@@ -127,6 +127,10 @@ type instanceResult struct {
 	// found on the instance (instanceResultDiscovered).
 	status string
 
+	// moot says a restart found the instance running again and left it alone;
+	// the fold treats the outcome as a start, not a restart.
+	moot bool
+
 	err error
 }
 
@@ -147,6 +151,11 @@ type instance struct {
 
 	due    time.Time
 	action instanceAction
+
+	// onlyIfStopped marks a restart queued because the instance was down: at
+	// fire time a running instance means someone else started it, and the
+	// restart is moot rather than a reason to force-stop it.
+	onlyIfStopped bool
 
 	// actionContext is created fresh per action and cleared the moment one
 	// ends, so its identity says which action a result came from.
@@ -415,6 +424,14 @@ func handleInstanceEvent(ctx context.Context, logger *slog.Logger, conn *iclient
 		instanceStarted(inst, time.Now())
 
 	case incusApi.EventLifecycleInstanceStopped, incusApi.EventLifecycleInstanceShutdown:
+		// An action in flight owns the instance; its result says what comes
+		// next. Before saveInstance: its fold would park a not-running one,
+		// clobbering the in-flight state.
+		if held, ok := instances[instKey(ev)]; ok &&
+			(held.state == instanceChecking || held.state == instanceRestarting) {
+			return
+		}
+
 		inst, err := saveInstance(instances, ev)
 		if err != nil {
 			res := newDiscoveredResult(ev.Name(), ev.ProjectName(), err)
@@ -442,13 +459,13 @@ func handleInstanceEvent(ctx context.Context, logger *slog.Logger, conn *iclient
 
 		// Already waiting on a restart: leave its backoff alone.
 		if inst.action == instanceActionRestart {
-			inst.state = instanceIdle
 			return
 		}
 
 		// A stop nobody asked for, so widen the window: a crash loop backs off.
 		inst.state = instanceIdle
 		inst.action = instanceActionRestart
+		inst.onlyIfStopped = true
 		inst.due = time.Now().Add(inst.restartDelay)
 		inst.restartDelay = min(inst.restartDelay*2, maxRestartDelay)
 
@@ -484,8 +501,10 @@ func handleInstanceEvent(ctx context.Context, logger *slog.Logger, conn *iclient
 	}
 }
 
-// instanceRestartAction starts an instance unless it was stopped on purpose, and reports the outcome.
-func instanceRestartAction(ctx context.Context, conn *iclient.Connection, project string, name string) instanceResult {
+// instanceRestartAction starts an instance unless it was stopped on purpose,
+// and reports the outcome. With onlyIfStopped a running instance is left
+// alone: the restart was queued for a down one and is moot.
+func instanceRestartAction(ctx context.Context, conn *iclient.Connection, project string, name string, onlyIfStopped bool) instanceResult {
 	res := instanceResult{kind: instanceResultRestarted, name: name, project: project}
 
 	inst, err := getInstance(ctx, conn, project, name)
@@ -504,6 +523,12 @@ func instanceRestartAction(ctx context.Context, conn *iclient.Connection, projec
 		}
 
 		if state.StatusCode != incusApi.Stopped {
+			if onlyIfStopped && state.StatusCode == incusApi.Running {
+				// Someone else started it; force-stopping it would undo that.
+				res.moot = true
+				return res
+			}
+
 			stopReq := incusApi.InstanceStatePut{
 				Action:  "stop",
 				Timeout: -1,
@@ -682,10 +707,12 @@ func checkFailed(inst *instance, now time.Time) string {
 		return inst.status
 	}
 
-	// Retries exhausted: hand it to the restart policy and count afresh.
+	// Retries exhausted: hand it to the restart policy and count afresh. The
+	// escalation cycles the instance whether it is up or down.
 	if slices.Contains(shared.RestartPolicies, inst.config.restart) {
 		inst.failures = 0
 		inst.action = instanceActionRestart
+		inst.onlyIfStopped = false
 		inst.due = now.Add(inst.restartDelay)
 		inst.restartDelay = min(inst.restartDelay*2, maxRestartDelay)
 	}
@@ -757,11 +784,11 @@ func runInstanceActions(ctx context.Context, logger *slog.Logger, conn *iclient.
 		switch inst.action {
 		case instanceActionRestart:
 			actionCtx, cancel := context.WithCancel(ctx)
-			name := inst.name
+			name, onlyIfStopped := inst.name, inst.onlyIfStopped
 
 			logger.Info("Restarting", "instance", name)
 			err := pool.restart.Submit(func() {
-				res := instanceRestartAction(actionCtx, conn, inst.project, name)
+				res := instanceRestartAction(actionCtx, conn, inst.project, name, onlyIfStopped)
 				res.ctx = actionCtx
 
 				select {
@@ -881,6 +908,7 @@ func handleInstanceResult(ctx context.Context, logger *slog.Logger, conn *iclien
 
 			if slices.Contains(shared.RestartPolicies, inst.config.restart) {
 				inst.action = instanceActionRestart
+				inst.onlyIfStopped = true
 				inst.due = time.Now().Add(inst.restartDelay)
 				inst.restartDelay = min(inst.restartDelay*2, maxRestartDelay)
 			}
@@ -962,9 +990,13 @@ func handleInstanceResult(ctx context.Context, logger *slog.Logger, conn *iclien
 			return
 		}
 
-		logger.Info("Restarted", "instance", inst.name)
-		if metrics {
-			restartsTotal.WithLabelValues("success").Inc()
+		if res.moot {
+			logger.Debug("Restart moot, the instance is running again", "instance", inst.name)
+		} else {
+			logger.Info("Restarted", "instance", inst.name)
+			if metrics {
+				restartsTotal.WithLabelValues("success").Inc()
+			}
 		}
 		instanceStarted(inst, time.Now())
 	case instanceResultStatus:

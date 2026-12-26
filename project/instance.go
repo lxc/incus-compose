@@ -788,7 +788,7 @@ func instanceNetworkDevices(c *client.Client, p *types.Project, service types.Se
 	ethIdx := 0
 	for _, name := range networks {
 		sNet := service.Networks[name]
-		network, netConfig, gateway4, gateway6, err := ensureProjectNetwork(c, p, name, service.Name, uplink)
+		network, netConfig, gateway4, gateway6, missing, err := ensureProjectNetwork(c, p, name, service.Name, uplink)
 		if err != nil {
 			errs = errors.Join(errs, err)
 			continue
@@ -852,7 +852,9 @@ func instanceNetworkDevices(c *client.Client, p *types.Project, service types.Se
 
 		// A gateway set on the NIC supplies what the missing network address would
 		// have; `x-incus-compose.gateway: false` says the instance needs none.
-		if !noGateway &&
+		// A gone external network skips the check: up fails at Ensure with
+		// not-found, and down must still plan the teardown.
+		if !missing && !noGateway &&
 			((ipv4Address != "" && netConfig.Extensions["ipv4.address"] == "" && userExtensions["ipv4.gateway"] == "") ||
 				(ipv6Address != "" && netConfig.Extensions["ipv6.address"] == "" && userExtensions["ipv6.gateway"] == "")) {
 			errs = errors.Join(
@@ -922,7 +924,7 @@ func instanceNetworkDevices(c *client.Client, p *types.Project, service types.Se
 	return devices, resources, errs
 }
 
-func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName, uplink string) (*client.Network, *client.NetworkConfig, string, string, error) {
+func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName, uplink string) (*client.Network, *client.NetworkConfig, string, string, bool, error) {
 	netConfig := &client.NetworkConfig{}
 	gateway4, gateway6 := "none", "none"
 
@@ -936,7 +938,7 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 		netConfig.External = bool(networkDef.External)
 		exts, err := networkExtensions(networkDef)
 		if err != nil {
-			return nil, nil, "", "", fmt.Errorf("network %q: %w", name, err)
+			return nil, nil, "", "", false, fmt.Errorf("network %q: %w", name, err)
 		}
 		netConfig.Extensions = exts
 		if netConfig.Extensions == nil {
@@ -994,7 +996,7 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 			if ok && v != "none" && v != "" {
 				ip, _, err := net.ParseCIDR(v)
 				if err != nil {
-					return nil, nil, "", "", fmt.Errorf("failed to parse the gateway IPv4 for network %q: %w", name, err)
+					return nil, nil, "", "", false, fmt.Errorf("failed to parse the gateway IPv4 for network %q: %w", name, err)
 				}
 				gateway4 = ip.String()
 			}
@@ -1002,7 +1004,7 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 			if ok && v != "none" && v != "" {
 				ip, _, err := net.ParseCIDR(v)
 				if err != nil {
-					return nil, nil, "", "", fmt.Errorf("failed to parse the gateway IPv6 for network %q: %w", name, err)
+					return nil, nil, "", "", false, fmt.Errorf("failed to parse the gateway IPv6 for network %q: %w", name, err)
 				}
 				gateway6 = ip.String()
 			}
@@ -1026,12 +1028,12 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 	if netConfig.External && strings.Contains(netConfig.OverrideName, ":") {
 		owner, network, _ := strings.Cut(netConfig.OverrideName, ":")
 		if owner == "" || network == "" || strings.Contains(network, ":") {
-			return nil, nil, "", "", fmt.Errorf("network %q: %q must be `<project>:<network>` or a plain network name", name, netConfig.OverrideName)
+			return nil, nil, "", "", false, fmt.Errorf("network %q: %q must be `<project>:<network>` or a plain network name", name, netConfig.OverrideName)
 		}
 
 		owned, err := c.Global().EnsureProject(owner)
 		if err != nil {
-			return nil, nil, "", "", fmt.Errorf("network %q: %w", name, err)
+			return nil, nil, "", "", false, fmt.Errorf("network %q: %w", name, err)
 		}
 
 		netClient = owned
@@ -1041,23 +1043,24 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 
 	rNetwork, err := netClient.Resource(client.KindNetwork, netName, netConfig)
 	if err != nil {
-		return nil, nil, "", "", err
+		return nil, nil, "", "", false, err
 	}
 
 	network, ok := rNetwork.(*client.Network)
 	if !ok {
-		return nil, nil, "", "", fmt.Errorf("failed to get network: %q", name)
+		return nil, nil, "", "", false, fmt.Errorf("failed to get network: %q", name)
 	}
 
 	if defOk && network.Config.ACL == nil {
 		err := configureNetworkACL(c, p, name, serviceName, uplink, networkDef, network)
 		if err != nil {
-			return nil, nil, "", "", fmt.Errorf("network %q: %w", name, err)
+			return nil, nil, "", "", false, fmt.Errorf("network %q: %w", name, err)
 		}
 	}
 
 	// An external network that Incus manages carries its own gateway in
 	// ipv4.address / ipv6.address; use it when the compose file names none.
+	missing := false
 	if netConfig.External && !networkDef.Internal && (gateway4 == "none" || gateway6 == "none") {
 		live, err := network.LookupExternal()
 		if err == nil {
@@ -1072,10 +1075,14 @@ func ensureProjectNetwork(c *client.Client, p *types.Project, name, serviceName,
 				gateway6 = ip.String()
 				netConfig.Extensions["ipv6.address"] = live["ipv6.address"]
 			}
+		} else if errors.Is(err, client.ErrNotFound) {
+			// The network is gone; callers skip the gateway checks and let
+			// Ensure report the not-found.
+			missing = true
 		}
 	}
 
-	return network, netConfig, gateway4, gateway6, nil
+	return network, netConfig, gateway4, gateway6, missing, nil
 }
 
 // instanceProxyDevices builds proxy devices for every published port.
@@ -1408,19 +1415,41 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 		}
 	}
 
-	// Another declaration for tmpfs devices.
+	// Another declaration for tmpfs devices. Short-form entries read
+	// "path:opt1,opt2": docker compose cuts on the first ':' and the daemon
+	// splits the remaining options on ','.
 	if len(service.Tmpfs) > 0 {
-		for idx, tmpfsPath := range service.Tmpfs {
-			devices = append(devices, client.InstanceDevice{
+		for idx, entry := range service.Tmpfs {
+			path, options, _ := strings.Cut(entry, ":")
+			dev := client.InstanceDevice{
 				Name: fmt.Sprintf("tmpfs-%d", idx),
 				Config: client.InstanceDeviceConfig{
 					DeviceType: client.InstanceDeviceTypeTmpfs,
 					Tmpfs: client.InstanceDeviceTmpfsConfig{
-						Path: tmpfsPath,
-						Size: strconv.FormatInt(32*1024, 10),
+						Path: path,
 					},
 				},
-			})
+			}
+			for _, opt := range strings.Split(options, ",") {
+				if opt == "" {
+					continue
+				}
+				key, value, _ := strings.Cut(opt, "=")
+				if key != "size" {
+					c.LogWarn("Ignoring unsupported tmpfs option", "service", service.Name, "option", opt)
+					continue
+				}
+				// UnitBytes parses "16m" and friends through UnmarshalJSON, the
+				// same parser compose-go runs for the long form at load time.
+				var size types.UnitBytes
+				err := json.Unmarshal([]byte(strconv.Quote(value)), &size)
+				if err != nil {
+					errs = errors.Join(errs, fmt.Errorf("invalid tmpfs size %q for service %q: %w", value, service.Name, err))
+					continue
+				}
+				dev.Config.Tmpfs.Size = strconv.FormatInt(int64(size), 10)
+			}
+			devices = append(devices, dev)
 		}
 	}
 

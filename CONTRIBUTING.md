@@ -44,10 +44,6 @@ Follow the [Go proverbs](https://go-proverbs.github.io/).
 Its core design principles are documented in
 [docs/developer/index.md](docs/developer/index.md).
 
-Read the documentation in your own checkout, not the published site: `docs/` is
-a submodule, and a feature branch may carry a version of it that the site does
-not have yet.
-
 Before contributing, you **must** read and understand this document. It defines
 non-negotiable boundaries, including:
 
@@ -72,7 +68,7 @@ incus-compose/
   internal/             # Helpers no consumer may import
   project/              # Compose project loading and service translation
   examples/             # Example projects
-  docs/                 # User-facing documentation (submodule)
+  docs/                 # User-facing documentation
   test/                 # Tests and fixtures
   just/                 # justfile modules
 ```

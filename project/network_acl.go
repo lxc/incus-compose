@@ -270,7 +270,7 @@ func resolveACLTarget(c *client.Client, p *types.Project, target, serviceName, u
 
 	if p != nil {
 		if _, ok := p.Networks[target]; ok {
-			net, _, _, _, err := ensureProjectNetwork(c, p, target, serviceName, uplink)
+			net, _, _, _, _, err := ensureProjectNetwork(c, p, target, serviceName, uplink)
 			if err != nil {
 				return "", err
 			}
