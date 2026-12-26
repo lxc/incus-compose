@@ -158,7 +158,7 @@ func newConfigCommand() *cli.Command {
 						return fmt.Errorf("no such service: %s", name)
 					}
 
-					hash, err := project.ServiceConfigHash(service)
+					hash, err := project.ServiceConfigHash(p.Project, service)
 					if err != nil {
 						return err
 					}

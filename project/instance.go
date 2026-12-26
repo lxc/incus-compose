@@ -263,7 +263,7 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 
 		runnerCommand := append(slices.Clone(hook.Entrypoint), hook.Command...)
 
-		hookHash, err := preStartConfigHash(hook)
+		hookHash, err := preStartConfigHash(hook, p.WorkingDir)
 		if err != nil {
 			errs = errors.Join(errs, err)
 			continue
@@ -353,7 +353,7 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 
 	var configHash string
 	if oneOff == nil {
-		configHash, err = ServiceConfigHash(service)
+		configHash, err = serviceHash(service, slices.Concat(secrets, configs), p.WorkingDir)
 		if err != nil {
 			return nil, nil, err
 		}

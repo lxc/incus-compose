@@ -22,6 +22,19 @@ form.
 
 ### Fixed
 
+- `up` recreates instances whose config or secret contents changed since they
+  were created, and `ps` marks them: the contents of referenced configs and
+  secrets now count toward the config hash, not just the references. Services
+  using configs or secrets recreate once on the first `up` after upgrading,
+  because older versions hashed without contents; services without them keep
+  their exact hash. `config --hash` prints the same hash and fails on a config
+  or secret source that cannot be resolved. (by @jochumdev)
+- Moving the project directory no longer marks instances changed: the config
+  hash strips the project working directory from resolved paths, so a moved
+  project keeps its hash. Services with paths inside the project directory (bind
+  sources, `env_file`, `label_file`) recreate once on the first `up` after
+  upgrading, because their hash input changes; services without them keep their
+  exact hash. (by @jochumdev)
 - `ic-healthd` no longer restarts a running instance a backoff after
   `incus restart`: a restart queued by a stop event now verifies at fire time
   that the instance is still down, and a stop event leaves an action in flight

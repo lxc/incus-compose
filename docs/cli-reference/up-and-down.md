@@ -65,13 +65,17 @@ hash of the current file. The hash covers the service as written, `x-incus` and
 unchanged tag (that recreates on the image rule above). Nothing outside the
 service counts either: the top-level `x-incus-compose` block, the network,
 volume, secret and config definitions, and the contents of secret and config
-files. The service is hashed after interpolation and path resolution, so moving
-the project directory or changing a variable the file interpolates marks its
-instances changed. `config --hash '*'` (quoted, or the shell expands it) prints
-every service. Instances created before this version have no label and are never
-treated as changed. `ps` marks drifted instances `(config changed)`.
+files. The service is hashed after interpolation, with the project directory
+stripped from resolved paths, so moving the project directory does not mark
+instances changed; changing a variable the file interpolates still does.
+`config --hash '*'` (quoted, or the shell expands it) prints every service.
+Instances created before this version have no label and are never treated as
+changed. `ps` marks drifted instances `(config changed)`.
 
 _Since: v1.3.0_
+
+_Changed in v1.5.2_: Configs and secrets calculate with the hash and paths don't
+matter anymore
 
 ### Image override
 

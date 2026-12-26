@@ -2,8 +2,12 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1167,4 +1171,62 @@ func TestResolveLocalVolumeTarget(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestInstanceFileHash(t *testing.T) {
+	t.Parallel()
+
+	hashOf := func(t *testing.T, f InstanceFile) string {
+		t.Helper()
+		sum, err := f.Hash()
+		require.NoError(t, err)
+		return sum
+	}
+	wantHex := func(b string) string {
+		sum := sha256.Sum256([]byte(b))
+		return hex.EncodeToString(sum[:])
+	}
+
+	t.Run("content", func(t *testing.T) {
+		t.Parallel()
+		f := InstanceFile{Target: "/etc/app.conf", Content: NewReaderFromBytes([]byte("one"))}
+		assert.Equal(t, wantHex("one"), hashOf(t, f))
+	})
+
+	t.Run("content after a drain", func(t *testing.T) {
+		t.Parallel()
+		// A push drains the reader; hashing still reads it whole.
+		f := InstanceFile{Target: "/etc/app.conf", Content: NewReaderFromBytes([]byte("one"))}
+		_, err := io.Copy(io.Discard, f.Content)
+		require.NoError(t, err)
+		assert.Equal(t, wantHex("one"), hashOf(t, f))
+	})
+
+	t.Run("file", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "app.conf")
+		require.NoError(t, os.WriteFile(path, []byte("one"), 0o644))
+		f := InstanceFile{Target: "/etc/app.conf", File: path}
+		assert.Equal(t, wantHex("one"), hashOf(t, f))
+	})
+
+	t.Run("missing file", func(t *testing.T) {
+		t.Parallel()
+		f := InstanceFile{Target: "/etc/app.conf", File: filepath.Join(t.TempDir(), "nope")}
+		_, err := f.Hash()
+		require.Error(t, err)
+	})
+
+	t.Run("empty file hashes as empty content", func(t *testing.T) {
+		t.Parallel()
+		f := InstanceFile{Target: "/etc/app.conf"}
+		assert.Equal(t, wantHex(""), hashOf(t, f))
+	})
+
+	t.Run("different content differs", func(t *testing.T) {
+		t.Parallel()
+		a := InstanceFile{Content: NewReaderFromBytes([]byte("one"))}
+		b := InstanceFile{Content: NewReaderFromBytes([]byte("two"))}
+		assert.NotEqual(t, hashOf(t, a), hashOf(t, b))
+	})
 }
