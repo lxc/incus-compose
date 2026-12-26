@@ -127,6 +127,9 @@ type instanceResult struct {
 	// found on the instance (instanceResultDiscovered).
 	status string
 
+	// duration is how long the check exec took, for instanceResultChecked.
+	duration time.Duration
+
 	// moot says a restart found the instance running again and left it alone;
 	// the fold treats the outcome as a start, not a restart.
 	moot bool
@@ -650,7 +653,9 @@ func instanceCheckAction(ctx context.Context, logger *slog.Logger, conn *iclient
 		run.cmd = cfg.test
 	}
 
+	start := time.Now()
 	exitCode, stdout, stderr, err := instanceExec(ctx, logger, conn, project, name, run)
+	res.duration = time.Since(start)
 	if err != nil {
 		logger.Debug("exec error", "error", err, "stdout", stdout, "stderr", stderr)
 		res.err = err
@@ -758,6 +763,10 @@ func runInstanceActions(ctx context.Context, logger *slog.Logger, conn *iclient.
 					reportStatus(ctx, logger, conn, inst.project, resultChan, inst, checkFailed(inst, now))
 					if metrics {
 						checksTotal.WithLabelValues("failed").Inc()
+						// The exec never reported back, so the timeout is the
+						// only duration we have.
+						checkDuration.WithLabelValues(inst.project, inst.name).Observe(inst.config.timeout.Seconds())
+						lastCheckTimestamp.WithLabelValues(inst.project, inst.name).Set(float64(now.Unix()))
 					}
 
 					// checkFailed sets its own deadline when it escalates.
@@ -929,6 +938,8 @@ func handleInstanceResult(ctx context.Context, logger *slog.Logger, conn *iclien
 			inst.inRestart = false
 			if metrics {
 				checksTotal.WithLabelValues("passed").Inc()
+				checkDuration.WithLabelValues(inst.project, inst.name).Observe(res.duration.Seconds())
+				lastCheckTimestamp.WithLabelValues(inst.project, inst.name).Set(float64(now.Unix()))
 			}
 		} else {
 			logger.Debug("Check failed", "instance", inst.name, "inStart", inst.inRestart,
@@ -937,6 +948,8 @@ func handleInstanceResult(ctx context.Context, logger *slog.Logger, conn *iclien
 			want = checkFailed(inst, now)
 			if metrics {
 				checksTotal.WithLabelValues("failed").Inc()
+				checkDuration.WithLabelValues(inst.project, inst.name).Observe(res.duration.Seconds())
+				lastCheckTimestamp.WithLabelValues(inst.project, inst.name).Set(float64(now.Unix()))
 			}
 		}
 

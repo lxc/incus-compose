@@ -3,10 +3,12 @@ package http
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/pprof"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +40,9 @@ type Config struct {
 
 	// Pprof enables /debug/pprof; never on in a deployment.
 	Pprof bool
+
+	// Token requires Authorization: Bearer <token> on every route when non-empty.
+	Token string
 }
 
 // Plugin answers the observability endpoints.
@@ -77,6 +82,9 @@ func Metrics(v bool) Option { return func(cfg *Config) { cfg.Metrics = v } }
 // Pprof turns /debug/pprof on; not for a deployment.
 func Pprof(v bool) Option { return func(cfg *Config) { cfg.Pprof = v } }
 
+// Token sets the bearer token required on every route; empty leaves them open.
+func Token(v string) Option { return func(cfg *Config) { cfg.Token = v } }
+
 // New builds the endpoint server. It starts nothing: Run owns the goroutine.
 func New(logger *slog.Logger, opts ...Option) *Plugin {
 	var cfg Config
@@ -109,7 +117,9 @@ func (p *Plugin) Setup(args iutil.SetupArgs) error {
 
 // Handle folds the event into what is served and hands it straight on, on the caller's goroutine.
 func (p *Plugin) Handle(ev *iutil.Event) {
-	p.lastEvent.Store(time.Now().UnixNano())
+	now := time.Now()
+	p.lastEvent.Store(now.UnixNano())
+	lastEventTimestamp.Set(float64(now.Unix()))
 
 	switch ev.Action() {
 	case iutil.ActionConnected:
@@ -163,9 +173,14 @@ func (p *Plugin) Run(ctx context.Context) error {
 		write = 0
 	}
 
+	var handler http.Handler = mux
+	if p.cfg.Token != "" {
+		handler = p.requireToken(mux)
+	}
+
 	server := &http.Server{
 		Addr:         p.cfg.Listen,
-		Handler:      mux,
+		Handler:      handler,
 		ReadTimeout:  readTimeout,
 		WriteTimeout: write,
 	}
@@ -239,6 +254,23 @@ func (p *Plugin) serveReady(w http.ResponseWriter, _ *http.Request) {
 	default:
 		_, _ = w.Write([]byte("ready\n"))
 	}
+}
+
+// requireToken wraps a handler with a bearer-token check. The compare is
+// constant-time so the token cannot be read off the response time.
+func (p *Plugin) requireToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := r.Header.Get("Authorization")
+		token, ok := strings.CutPrefix(header, "Bearer ")
+		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(p.cfg.Token)) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("unauthorized\n"))
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // _ pins the interface here, so a change to it fails the build at the plugin.

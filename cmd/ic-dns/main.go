@@ -170,6 +170,12 @@ func runCommand(cfg *config) *cli.Command {
 				Destination: &cfg.HTTPAddr,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_DNS_HTTP", "DNS_HTTP"),
 			},
+			&cli.StringFlag{
+				Name:        "http-token",
+				Usage:       "Bearer token required on the HTTP endpoints; empty leaves them open",
+				Destination: &cfg.HTTPToken,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_DNS_HTTP_TOKEN", "DNS_HTTP_TOKEN"),
+			},
 			&cli.StringSliceFlag{
 				Name:        "forward",
 				Usage:       "Upstream(s) for names we do not serve; empty refuses them instead",
@@ -332,6 +338,7 @@ func action(ctx context.Context, cmd *cli.Command, cfg *config) error {
 		"data_dir", cfg.DataDir,
 		"secrets_dir", cfg.SecretsDir,
 		"token", cfg.redacted().Token,
+		"http_token", cfg.redacted().HTTPToken,
 		"server_fingerprint", cfg.ServerFingerprint,
 		"debounce_window", cfg.DebounceWindow,
 		"workers", cfg.Workers,

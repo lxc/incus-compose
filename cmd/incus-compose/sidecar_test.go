@@ -10,7 +10,7 @@ import (
 func TestSidecarQueryEndpoints_Empty(t *testing.T) {
 	t.Parallel()
 
-	resps, err := sidecarQueryEndpoints(t.Context(), "inst", "proj", 9153, nil)
+	resps, err := sidecarQueryEndpoints(t.Context(), "inst", "proj", 9153, nil, "")
 	assert.NoError(t, err)
 	assert.Nil(t, resps)
 }

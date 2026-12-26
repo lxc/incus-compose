@@ -302,7 +302,8 @@ type sidecarHTTPResponse struct {
 
 // sidecarQueryEndpoints tunnels to targetPort on instanceName via incus port-forward
 // and queries the specified HTTP endpoints in order, returning their status codes and bodies.
-func sidecarQueryEndpoints(ctx context.Context, instanceName, project string, targetPort int, endpoints []string) ([]sidecarHTTPResponse, error) {
+// When token is non-empty it is sent as a bearer token on every request.
+func sidecarQueryEndpoints(ctx context.Context, instanceName, project string, targetPort int, endpoints []string, token string) ([]sidecarHTTPResponse, error) {
 	if len(endpoints) == 0 {
 		return nil, nil
 	}
@@ -384,6 +385,10 @@ func sidecarQueryEndpoints(ctx context.Context, instanceName, project string, ta
 			return nil, fmt.Errorf("creating request for %s: %w", ep, err)
 		}
 
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+
 		resp, err := httpClient.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("querying %s: %w", ep, err)
@@ -457,7 +462,7 @@ func sidecarIPAddresses(state *client.InstanceState) (string, string) {
 }
 
 // fetchSidecarStatus queries /ready (and optionally /metrics) on the sidecar via port-forward.
-func fetchSidecarStatus(ctx context.Context, instanceName, project string, httpPort int, includeMetrics bool) (string, string) {
+func fetchSidecarStatus(ctx context.Context, instanceName, project string, httpPort int, includeMetrics bool, token string) (string, string) {
 	status := "unready"
 	var metricsBody string
 
@@ -466,7 +471,7 @@ func fetchSidecarStatus(ctx context.Context, instanceName, project string, httpP
 		endpoints = append(endpoints, "/metrics")
 	}
 
-	resps, err := sidecarQueryEndpoints(ctx, instanceName, project, httpPort, endpoints)
+	resps, err := sidecarQueryEndpoints(ctx, instanceName, project, httpPort, endpoints, token)
 	if err == nil && len(resps) >= 1 {
 		readyResp := resps[0]
 		readyBody := strings.TrimSpace(readyResp.Body)
@@ -491,11 +496,11 @@ func fetchSidecarStatus(ctx context.Context, instanceName, project string, httpP
 // or the timeout passes. Sidecar images carry a HEALTHCHECK on /ready, but
 // with --no-healthd nothing executes it, so up waits itself; any sidecar -
 // ic-healthd, ic-dns, a future one - is waited on through this one function.
-func waitSidecarReady(ctx context.Context, timeout time.Duration, name, project string, port int) error {
+func waitSidecarReady(ctx context.Context, timeout time.Duration, name, project string, port int, token string) error {
 	deadline := time.Now().Add(timeout)
 
 	for {
-		status, _ := fetchSidecarStatus(ctx, name, project, port, false)
+		status, _ := fetchSidecarStatus(ctx, name, project, port, false, token)
 		if status == "ready" {
 			return nil
 		}

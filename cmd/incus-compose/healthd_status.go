@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/urfave/cli/v3"
@@ -73,7 +74,7 @@ func newHealthdStatusCommand() *cli.Command {
 			var metricsBody string
 
 			if state.IncusInstance.Status == "Running" {
-				status, metricsBody = fetchSidecarStatus(ctx, target.instance.IncusName(), target.client.IncusProject(), cmd.Int("port"), cmd.Bool("metrics"))
+				status, metricsBody = fetchSidecarStatus(ctx, target.instance.IncusName(), target.client.IncusProject(), cmd.Int("port"), cmd.Bool("metrics"), os.Getenv("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"))
 			}
 
 			return renderSidecarStatus(cmd.Root().Writer, cmd.String("format"), status, ipv4, ipv6, metricsBody)

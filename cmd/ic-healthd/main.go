@@ -179,6 +179,12 @@ func runCommand(cfg *config) *cli.Command {
 				Value:       defaultHTTPAddr,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_HEALTHD_HTTP_ADDRESS"),
 			},
+			&cli.StringFlag{
+				Name:        "http-token",
+				Usage:       "Bearer token required on the HTTP endpoints; empty leaves them open",
+				Destination: &cfg.HTTPToken,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"),
+			},
 			&cli.BoolFlag{
 				Name:        "metrics",
 				Usage:       "Serve Prometheus metrics on /metrics",
@@ -243,6 +249,7 @@ func runCommand(cfg *config) *cli.Command {
 				"data_dir", cfg.DataDir,
 				"secrets_dir", cfg.SecretsDir,
 				"token", cfg.redacted().Token,
+				"http_token", cfg.redacted().HTTPToken,
 				"server_fingerprint", cfg.ServerFingerprint,
 				"workers", cfg.Workers,
 				"restart_workers", cfg.RestartWorkers,

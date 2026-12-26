@@ -588,6 +588,73 @@ incus-compose healthd logs --follow
 > health checking pauses server-wide for a few seconds. `--force` is what says
 > you meant it; drop it to be told which projects are affected and asked first.
 
+## Metrics
+
+ic-healthd serves Prometheus metrics on `/metrics` (default `:9153`, set with
+`--http-address` / `INCUS_COMPOSE_HEALTHD_HTTP_ADDRESS`). Metrics are on by
+default; `--metrics=false` disables them.
+
+| Metric                                 | Type      | Labels                | Description                                                                              |
+| -------------------------------------- | --------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| `checker_instances`                    | gauge     | `status`              | Watched instances by health status.                                                      |
+| `checker_instance_health`              | gauge     | `project`, `instance` | Per-instance health: `0`=unknown, `1`=starting, `2`=healthy, `3`=unhealthy, `4`=stopped. |
+| `checker_checks_total`                 | counter   | `result`              | Health check executions by result (`passed`/`failed`).                                   |
+| `checker_check_duration_seconds`       | histogram | `project`, `instance` | Health check exec duration.                                                              |
+| `checker_last_check_timestamp_seconds` | gauge     | `project`, `instance` | Unix time of the last completed check; `0` if none yet.                                  |
+| `checker_restarts_total`               | counter   | `result`              | Restart attempts by result.                                                              |
+| `checker_pool_refusals_total`          | counter   | `pool`                | Actions deferred because a worker pool was full.                                         |
+| `enricher_projects`                    | gauge     | -                     | Watched projects held in state.                                                          |
+| `enricher_instances`                   | gauge     | -                     | Instances held in state.                                                                 |
+| `enricher_sweeps_total`                | counter   | `result`              | Discovery sweeps by result.                                                              |
+| `http_last_event_timestamp_seconds`    | gauge     | -                     | Unix time of the last event on the chain; `0` if none yet.                               |
+
+Example Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: ic-healthd
+    static_configs:
+      - targets: ['<healthd-ip>:9153']
+    # If --http-token is set:
+    # authorization:
+    #   credentials: <token>
+```
+
+Example alerts:
+
+```yaml
+groups:
+  - name: ic-healthd
+    rules:
+      - alert: InstanceUnhealthy
+        expr: checker_instance_health == 3
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Instance {{ $labels.instance }} in project {{ $labels.project }} is unhealthy"
+
+      - alert: EventStreamStale
+        expr: time() - http_last_event_timestamp_seconds > 300
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "ic-healthd has not seen an Incus event for 5 minutes"
+
+      - alert: ChecksStale
+        expr: time() - checker_last_check_timestamp_seconds > 120
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "No health check completed for {{ $labels.instance }} in 2 minutes"
+```
+
+### HTTP bearer token
+
+`--http-token` / `INCUS_COMPOSE_HEALTHD_HTTP_TOKEN` requires
+`Authorization: Bearer <token>` on every HTTP endpoint (`/metrics`, `/health`,
+`/ready`, pprof). Unset leaves them open. The same token must be set in the
+incus-compose environment so `healthd status` and `up` can reach the sidecar.
+
 ## Disabling the Sidecar
 
 ```bash

@@ -95,7 +95,7 @@ func chain(logger *slog.Logger, cfg config) []position {
 		)},
 		// After dns, so a readiness it raises is folded before this position
 		// sees the event that caused it. Any position works; this one reads best.
-		position{plugin: http.New(logger, http.Listen(cfg.HTTPAddr), http.Metrics(cfg.Metrics), http.Pprof(cfg.Pprof)), optional: true},
+		position{plugin: http.New(logger, http.Listen(cfg.HTTPAddr), http.Metrics(cfg.Metrics), http.Pprof(cfg.Pprof), http.Token(cfg.HTTPToken)), optional: true},
 	)
 
 	out = append(out, logAt(logger, cfg, "served")...)
