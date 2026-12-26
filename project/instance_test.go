@@ -3578,8 +3578,32 @@ func TestServiceToInstanceConfigHash(t *testing.T) {
 		inst, _, err := serviceToInstance(c, p, "web", &ResourcesOptions{}, 1, 1)
 		require.NoError(t, err)
 
-		want, err := ServiceConfigHash(service)
+		want, err := ServiceConfigHash(p, service)
 		require.NoError(t, err)
+		assert.Equal(t, want, inst.Config.ConfigHash)
+	})
+
+	t.Run("contents", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "app.conf")
+		require.NoError(t, os.WriteFile(path, []byte("one"), 0o644))
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Configs: []types.ServiceConfigObjConfig{{Source: "app", Target: "/etc/app.conf"}},
+		}}
+		p := &types.Project{
+			Services: types.Services{"web": service},
+			Configs:  types.Configs{"app": {File: path}},
+		}
+
+		c := client.NewOfflineClient(t.Context(), "test")
+		inst, _, err := serviceToInstance(c, p, "web", &ResourcesOptions{}, 1, 1)
+		require.NoError(t, err)
+
+		// config --hash prints what the instance build folded in.
+		want, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.Regexp(t, `^v2:[0-9a-f]{64}$`, want)
 		assert.Equal(t, want, inst.Config.ConfigHash)
 	})
 }

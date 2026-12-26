@@ -1,6 +1,8 @@
 package project
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -25,7 +27,7 @@ func hashTestService() types.ServiceConfig {
 func mustHash(t *testing.T, s types.ServiceConfig) string {
 	t.Helper()
 
-	hash, err := ServiceConfigHash(s)
+	hash, err := ServiceConfigHash(&types.Project{}, s)
 	require.NoError(t, err)
 
 	return hash
@@ -118,6 +120,126 @@ func TestServiceConfigHash(t *testing.T) {
 		s.Deploy = &types.DeployConfig{Replicas: &replicas}
 		mustHash(t, s)
 		require.NotNil(t, s.Deploy.Replicas)
+	})
+}
+
+func TestServiceConfigHashContents(t *testing.T) {
+	t.Parallel()
+
+	t.Run("config file edit", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "app.conf")
+		require.NoError(t, os.WriteFile(path, []byte("one"), 0o644))
+		p := &types.Project{Configs: types.Configs{"app": {File: path}}}
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Configs: []types.ServiceConfigObjConfig{{Source: "app", Target: "/etc/app.conf"}},
+		}}
+
+		before, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.Regexp(t, `^v2:[0-9a-f]{64}$`, before)
+
+		require.NoError(t, os.WriteFile(path, []byte("two"), 0o644))
+		after, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, after)
+	})
+
+	t.Run("content config edit", func(t *testing.T) {
+		t.Parallel()
+		p := &types.Project{Configs: types.Configs{"app": {Content: "one"}}}
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Configs: []types.ServiceConfigObjConfig{{Source: "app", Target: "/etc/app.conf"}},
+		}}
+
+		before, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+
+		p.Configs["app"] = types.ConfigObjConfig{Content: "two"}
+		after, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, after)
+	})
+
+	t.Run("secret file edit", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "db_pw")
+		require.NoError(t, os.WriteFile(path, []byte("one"), 0o600))
+		p := &types.Project{Secrets: types.Secrets{"db_pw": {File: path}}}
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Secrets: []types.ServiceSecretConfig{{Source: "db_pw", Target: "db_pw"}},
+		}}
+
+		before, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+
+		require.NoError(t, os.WriteFile(path, []byte("two"), 0o600))
+		after, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, after)
+	})
+
+	t.Run("environment secret value", func(t *testing.T) {
+		t.Parallel()
+		p := &types.Project{
+			Secrets:     types.Secrets{"db_pw": {Environment: "DB_PW"}},
+			Environment: map[string]string{"DB_PW": "one"},
+		}
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Secrets: []types.ServiceSecretConfig{{Source: "db_pw", Target: "db_pw"}},
+		}}
+
+		before, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+
+		p.Environment["DB_PW"] = "two"
+		after, err := ServiceConfigHash(p, service)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, after)
+	})
+
+	t.Run("bind file edit leaves the hash unchanged", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "index.html")
+		require.NoError(t, os.WriteFile(path, []byte("one"), 0o644))
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Volumes: []types.ServiceVolumeConfig{{Type: "bind", Source: path, Target: "/www"}},
+		}}
+
+		before, err := ServiceConfigHash(&types.Project{}, service)
+		require.NoError(t, err)
+		assert.Regexp(t, `^v1:[0-9a-f]{64}$`, before)
+
+		require.NoError(t, os.WriteFile(path, []byte("two"), 0o644))
+		after, err := ServiceConfigHash(&types.Project{}, service)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+	})
+
+	t.Run("missing source errors", func(t *testing.T) {
+		t.Parallel()
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Configs: []types.ServiceConfigObjConfig{{Source: "missing"}},
+		}}
+		_, err := ServiceConfigHash(&types.Project{}, service)
+		require.Error(t, err)
+	})
+
+	t.Run("unreadable secret file errors", func(t *testing.T) {
+		t.Parallel()
+		p := &types.Project{Secrets: types.Secrets{"db_pw": {File: filepath.Join(t.TempDir(), "nope")}}}
+		service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Secrets: []types.ServiceSecretConfig{{Source: "db_pw"}},
+		}}
+		_, err := ServiceConfigHash(p, service)
+		require.Error(t, err)
 	})
 }
 

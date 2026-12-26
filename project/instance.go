@@ -353,7 +353,7 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 
 	var configHash string
 	if oneOff == nil {
-		configHash, err = ServiceConfigHash(service)
+		configHash, err = serviceHash(service, slices.Concat(secrets, configs))
 		if err != nil {
 			return nil, nil, err
 		}

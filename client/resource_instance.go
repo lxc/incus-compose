@@ -3,6 +3,8 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -59,6 +61,34 @@ type InstanceFile struct {
 	NoMKDir   bool
 	DirMode   int
 	Overwrite bool
+}
+
+// Hash returns the hex sha256 of the file's content. A File-backed file is
+// read from disk; a Content-backed file is seeked to the start first, so
+// hashing reads it whole even when an earlier push drained the reader
+// (pushFile re-seeks before pushing either way). A file with neither hashes
+// as empty content.
+func (f InstanceFile) Hash() (string, error) {
+	if f.File != "" && f.Content == nil {
+		content, err := os.ReadFile(f.File)
+		if err != nil {
+			return "", err
+		}
+		f.Content = NewReaderFromBytes(content)
+	}
+	if f.Content == nil {
+		f.Content = NewReaderFromBytes(nil)
+	}
+	_, err := f.Content.Seek(0, io.SeekStart)
+	if err != nil {
+		return "", err
+	}
+	content, err := io.ReadAll(f.Content)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // ConfigHashKey is the instance label holding the hash of its service.
