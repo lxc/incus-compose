@@ -3,8 +3,11 @@ package project
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v4"
@@ -22,14 +25,14 @@ func ServiceConfigHash(p *types.Project, service types.ServiceConfig) (string, e
 	if err != nil {
 		return "", err
 	}
-	return serviceHash(service, slices.Concat(secrets, configs))
+	return serviceHash(service, slices.Concat(secrets, configs), p.WorkingDir)
 }
 
 // serviceHash hashes what a service's instance is created from: the service
 // YAML plus the contents of its resolved config and secret files. Services
 // without configs or secrets keep their exact v1 hash, so upgrading recreates
 // nothing there.
-func serviceHash(service types.ServiceConfig, files []client.InstanceFile) (string, error) {
+func serviceHash(service types.ServiceConfig, files []client.InstanceFile, wd string) (string, error) {
 	// Changing these does not change the instance itself.
 	service.Build = nil
 	service.PullPolicy = ""
@@ -56,6 +59,7 @@ func serviceHash(service types.ServiceConfig, files []client.InstanceFile) (stri
 	if err != nil {
 		return "", err
 	}
+	out = stripWorkingDir(out, wd)
 
 	// Each file folds in as its fixed-size content hash, so consecutive files
 	// cannot blur into each other.
@@ -75,14 +79,28 @@ func serviceHash(service types.ServiceConfig, files []client.InstanceFile) (stri
 	return "v2:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// stripWorkingDir replaces every occurrence of the project working directory
+// in b with ".", so the hash does not depend on where the project lives.
+// Only occurrences at a path boundary match, so a sibling directory sharing
+// the prefix is left alone.
+func stripWorkingDir(b []byte, wd string) []byte {
+	wd = filepath.Clean(wd)
+	if wd == "." || strings.HasSuffix(wd, string(filepath.Separator)) {
+		return b
+	}
+	re := regexp.MustCompile(regexp.QuoteMeta(wd) + `([/\\:\s"']|$)`)
+	return re.ReplaceAll(b, []byte(".$1"))
+}
+
 // preStartConfigHash returns the hash of what a pre_start runner is created
 // from. The hook carries the whole specification, the service's own container
 // attributes included, since the loader materializes the inheritance.
-func preStartConfigHash(hook types.PreStartHook) (string, error) {
+func preStartConfigHash(hook types.PreStartHook, wd string) (string, error) {
 	out, err := yaml.Marshal(hook)
 	if err != nil {
 		return "", err
 	}
+	out = stripWorkingDir(out, wd)
 
 	sum := sha256.Sum256(out)
 

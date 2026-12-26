@@ -243,6 +243,45 @@ func TestServiceConfigHashContents(t *testing.T) {
 	})
 }
 
+func TestServiceConfigHashWorkingDir(t *testing.T) {
+	t.Parallel()
+
+	serviceAt := func(source string) types.ServiceConfig {
+		return types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+			Image:   "docker.io/nginx:alpine",
+			Volumes: []types.ServiceVolumeConfig{{Type: "bind", Source: source, Target: "/www"}},
+		}}
+	}
+	hashAt := func(t *testing.T, wd, source string) string {
+		t.Helper()
+		hash, err := ServiceConfigHash(&types.Project{WorkingDir: wd}, serviceAt(source))
+		require.NoError(t, err)
+		return hash
+	}
+
+	t.Run("moving the project directory keeps the hash", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, hashAt(t, "/a/proj", "/a/proj/html"), hashAt(t, "/b/proj", "/b/proj/html"))
+	})
+
+	t.Run("a different relative layout differs", func(t *testing.T) {
+		t.Parallel()
+		assert.NotEqual(t, hashAt(t, "/a/proj", "/a/proj/html"), hashAt(t, "/a/proj", "/a/proj/other"))
+	})
+
+	t.Run("a sibling directory sharing the prefix is not stripped", func(t *testing.T) {
+		t.Parallel()
+		// Under wd /a/proj the source /a/proj2/html lies outside the project
+		// and stays absolute; under wd /a/proj2 it is ./html.
+		assert.NotEqual(t, hashAt(t, "/a/proj", "/a/proj2/html"), hashAt(t, "/a/proj2", "/a/proj2/html"))
+	})
+
+	t.Run("paths outside the project directory still count", func(t *testing.T) {
+		t.Parallel()
+		assert.NotEqual(t, hashAt(t, "/a/proj", "/etc/one"), hashAt(t, "/a/proj", "/etc/two"))
+	})
+}
+
 func hashTestHook() types.PreStartHook {
 	value := "init"
 
@@ -262,14 +301,14 @@ func hashTestHook() types.PreStartHook {
 func TestPreStartConfigHash(t *testing.T) {
 	t.Parallel()
 
-	base, err := preStartConfigHash(hashTestHook())
+	base, err := preStartConfigHash(hashTestHook(), "")
 	require.NoError(t, err)
 	assert.Regexp(t, `^v1:[0-9a-f]{64}$`, base)
 
 	t.Run("stable", func(t *testing.T) {
 		t.Parallel()
 
-		again, err := preStartConfigHash(hashTestHook())
+		again, err := preStartConfigHash(hashTestHook(), "")
 		require.NoError(t, err)
 		assert.Equal(t, base, again)
 	})
@@ -299,10 +338,24 @@ func TestPreStartConfigHash(t *testing.T) {
 				hook := hashTestHook()
 				mutate(&hook)
 
-				hash, err := preStartConfigHash(hook)
+				hash, err := preStartConfigHash(hook, "")
 				require.NoError(t, err)
 				assert.NotEqual(t, base, hash)
 			})
 		}
+	})
+
+	t.Run("working directory", func(t *testing.T) {
+		t.Parallel()
+		hook := hashTestHook()
+		hook.Volumes = []types.ServiceVolumeConfig{{Type: "bind", Source: "/a/proj/html", Target: "/www"}}
+
+		a, err := preStartConfigHash(hook, "/a/proj")
+		require.NoError(t, err)
+
+		hook.Volumes[0].Source = "/b/proj/html"
+		b, err := preStartConfigHash(hook, "/b/proj")
+		require.NoError(t, err)
+		assert.Equal(t, a, b)
 	})
 }
