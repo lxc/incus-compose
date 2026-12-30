@@ -51,6 +51,7 @@ func newImagesCommand() *cli.Command {
 				Sources: cli.EnvVars("INCUS_COMPOSE_IMAGES_QUIET"),
 			},
 		},
+		Before: readOnly,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			p, c, err := loadProject(ctx, cmd)
 			if err != nil {

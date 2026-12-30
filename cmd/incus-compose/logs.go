@@ -447,6 +447,7 @@ func newLogsCommand() *cli.Command {
 				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_UNTIL"),
 			},
 		},
+		Before: readOnly,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Bool("no-color") {
 				ctx = context.WithValue(ctx, noColorKey{}, true)
@@ -459,7 +460,7 @@ func newLogsCommand() *cli.Command {
 				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --until is not supported and will be ignored\n")
 			}
 
-			p, c, err := loadProject(ctx, cmd, client.EnsureProjectWithCreate())
+			p, c, err := loadProject(ctx, cmd)
 			if err != nil {
 				return err
 			}
