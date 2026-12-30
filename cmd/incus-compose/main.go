@@ -794,6 +794,16 @@ func newRootCommand() *cli.Command {
 				Sources: cli.EnvVars("INCUS_COMPOSE_WORKERS"),
 				Value:   4,
 			},
+			&cli.IntFlag{
+				Name:  "parallel",
+				Usage: `Docker compose name for --workers; -1 keeps the --workers value`,
+				Action: func(_ context.Context, cmd *cli.Command, v int) error {
+					if v < 1 {
+						return nil
+					}
+					return cmd.Root().Set("workers", strconv.Itoa(v))
+				},
+			},
 			unsupportedBoolFlag("all-resources"),
 			unsupportedBoolFlag("compatibility"),
 			&cli.BoolFlag{

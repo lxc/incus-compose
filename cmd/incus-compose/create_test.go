@@ -161,10 +161,54 @@ func TestE2EUnsupported(t *testing.T) {
 		{args: []string{"build", "--check"}, stderr: "Warning: --check is not supported; nothing was done"},
 		{args: []string{"config", "--services", "--lock-image-digests"}, stdout: "web\n", stderr: "Warning: --lock-image-digests is not supported and will be ignored"},
 		{args: []string{"--compatibility", "config", "--services"}, stdout: "web\n", stderr: "Warning: --compatibility is not supported and will be ignored"},
+		{args: []string{"config", "--no-interpolate"}, stdout: "${SECONDS_VAR:-1}"},
 	} {
 		stdout, stderr, err := testlib.RunComposeStderr(t.Context(), t, t.Name(), "", nil, append([]string{"-f", compose}, tt.args...)...)
 		require.NoError(t, err, tt.args)
 		assert.Contains(t, stdout, tt.stdout, tt.args)
 		assert.Contains(t, stderr, tt.stderr, tt.args)
+	}
+}
+
+func TestE2EBuildArgAndDependencies(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	skipIfNoBuilder(t)
+
+	pn := t.Name()
+	tag := time.Now().UnixNano()
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"Dockerfile": "FROM docker.io/library/busybox:glibc\nARG NAME\nARG WHO=unset\nRUN echo marker-$NAME-$WHO\n",
+		"compose.yaml": fmt.Sprintf(`services:
+  base:
+    image: localhost/build-arg-base-%[1]d:latest
+    build:
+      context: .
+      no_cache: true
+      args: {NAME: base}
+  mid:
+    image: localhost/build-arg-mid-%[1]d:latest
+    build:
+      context: .
+      no_cache: true
+      args: {NAME: mid}
+    depends_on: [base]
+  web:
+    image: localhost/build-arg-web-%[1]d:latest
+    build:
+      context: .
+      no_cache: true
+      args: {NAME: web}
+    depends_on: [mid]
+`, tag),
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	stdout, stderr, err := testlib.RunComposeStderr(t.Context(), t, pn, "", nil,
+		"-f", compose, "build", "--build-arg", "WHO=cli", "--with-dependencies", "web")
+	require.NoError(t, err, stdout+stderr)
+	for _, name := range []string{"base", "mid", "web"} {
+		assert.Contains(t, stdout+stderr, "marker-"+name+"-cli")
 	}
 }

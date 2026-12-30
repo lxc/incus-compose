@@ -6,7 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -42,6 +45,16 @@ func newBuildCommand() *cli.Command {
 				Aliases: []string{"q"},
 				Usage:   "Suppress the build output",
 				Sources: cli.EnvVars("INCUS_COMPOSE_BUILD_QUIET"),
+			},
+			&cli.StringSliceFlag{
+				Name:    "build-arg",
+				Usage:   "Set build-time variables (KEY=VALUE, or KEY to take it from the environment). May be specified multiple times.",
+				Sources: cli.EnvVars("INCUS_COMPOSE_BUILD_ARG"),
+			},
+			&cli.BoolFlag{
+				Name:    "with-dependencies",
+				Usage:   "Also build the services the given ones depend on",
+				Sources: cli.EnvVars("INCUS_COMPOSE_BUILD_WITH_DEPENDENCIES"),
 			},
 			&cli.BoolFlag{
 				Name:  "check",
@@ -93,6 +106,27 @@ func newBuildCommand() *cli.Command {
 			noCache := cmd.Bool("no-cache")
 			pull := cmd.String("pull")
 			services := cmd.Args().Slice()
+			if cmd.Bool("with-dependencies") {
+				// Grows while it is walked, so dependencies of dependencies are in.
+				for i := 0; i < len(services); i++ {
+					for dep := range p.Services[services[i]].DependsOn {
+						if !slices.Contains(services, dep) {
+							services = append(services, dep)
+						}
+					}
+				}
+			}
+
+			buildArgs := map[string]string{}
+			for _, arg := range cmd.StringSlice("build-arg") {
+				key, value, ok := strings.Cut(arg, "=")
+				if !ok {
+					value, ok = os.LookupEnv(key)
+				}
+				if ok {
+					buildArgs[key] = value
+				}
+			}
 
 			stack := client.NewStack(c, client.StackSortDescending(), client.StackWorkers(cmd.Root().Int("workers")))
 
@@ -118,6 +152,11 @@ func newBuildCommand() *cli.Command {
 					if noCache {
 						img.Config.Build.NoCache = noCache
 					}
+
+					if img.Config.Build.Args == nil {
+						img.Config.Build.Args = map[string]string{}
+					}
+					maps.Copy(img.Config.Build.Args, buildArgs)
 
 					stack.Add(img)
 				}
