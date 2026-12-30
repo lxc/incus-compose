@@ -13,6 +13,9 @@ incus-compose build [SERVICE...]
 | `--no-cache` | Disable the builder's layer cache, and skip the shared image cache the build would otherwise land in (see [Builds - Image Caching](../builds.md#image-caching))                                 |
 | `--pull`     | Pull policy for the images this build depends on: `always`, `missing`/`policy`, `never`. Base-image freshness is the builder's own concern, set `build.pull: true` in the compose file for that |
 
+`--memory`, `--provenance`, `--push`, `--sbom` and `--ssh` print a warning and
+are ignored. `--check` and `--print` print a warning and build nothing.
+
 When service names are provided, only matching build-configured services are
 built. Services without `build:` are skipped. Built images are imported into the
 Incus project and used by `up`.

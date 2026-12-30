@@ -38,6 +38,12 @@ incus-compose up [SERVICE...]
 | `--network-uplink`      | Uplink network for OVN networks (e.g. `incusbr0`)                                                                                                                                          |
 | `--allow-local-storage` | Allow multi-replica or global deployment on an Incus cluster without a remote/shared storage pool                                                                                          |
 
+For docker compose compatibility `-y/--yes`, `-V/--renew-anon-volumes` and
+`--wait` are accepted and change nothing. `--wait-timeout`,
+`--abort-on-container-exit`, `--abort-on-container-failure`,
+`--always-recreate-deps`, `--attach-dependencies`, `--exit-code-from` and
+`--menu` print a warning and are ignored.
+
 Without `--detach`, `up` streams logs from all started services (equivalent to
 running `logs --follow` immediately after). Use `--detach` to return as soon as
 containers are started. `--no-start` implies it: there is nothing to stream logs

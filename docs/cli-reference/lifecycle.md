@@ -11,11 +11,13 @@ Start stopped services.
 incus-compose start [SERVICE...]
 ```
 
-| Option         | Description                                                       |
-| -------------- | ----------------------------------------------------------------- |
-| `--timeout`    | Start timeout (default: 1m)                                       |
-| `--with-deps`  | Also start linked services (depends_on) - incus-compose extension |
-| `--no-healthd` | Don't start healthd sidecar                                       |
+| Option           | Description                                                       |
+| ---------------- | ----------------------------------------------------------------- |
+| `--timeout`      | Start timeout (default: 1m)                                       |
+| `--with-deps`    | Also start linked services (depends_on) - incus-compose extension |
+| `--wait`         | Accepted for docker compose compatibility, changes nothing        |
+| `--wait-timeout` | Not supported, prints a warning                                   |
+| `--no-healthd`   | Don't start healthd sidecar                                       |
 
 ## stop
 

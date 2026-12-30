@@ -70,6 +70,10 @@ form.
 - New `scale SERVICE=REPLICAS...` command sets the replica count of services
   without touching unrelated ones; `--no-deps` leaves linked services alone. (by
   @jochumdev)
+- The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
+  `config` are accepted; the unsupported ones print a warning. So do the
+  commands `attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats`
+  and `wait`, which do nothing and exit 0. (by @jochumdev)
 - `backup export -d DIR` writes a backup to files, with `--images` the project's
   images too, and `backup restore -d DIR` loads them on another host. (by
   @jochumdev)

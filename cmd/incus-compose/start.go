@@ -163,6 +163,8 @@ func newStartCommand() *cli.Command {
 				Name:  "no-color",
 				Usage: "Produce monochrome output",
 			},
+			ignoredBoolFlag("wait", "Accepted for docker compose compatibility, start always waits"),
+			unsupportedStringFlag("wait-timeout"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			scale, err := parseScale(cmd.StringSlice("scale"))

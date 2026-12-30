@@ -74,6 +74,9 @@ incus-compose run [options] SERVICE [COMMAND] [ARGS...]
 | `--init`                 | Image the blocking helper comes from                        |
 | `--timeout`              | Timeout for creating and stopping the one-off (default: 2m) |
 
+`--no-recreate` is accepted and changes nothing. `--cap-add`, `--cap-drop` and
+`--use-aliases` print a warning and are ignored.
+
 Everything after SERVICE belongs to the command, so its own flags need no
 escaping:
 

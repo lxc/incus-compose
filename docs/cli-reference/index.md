@@ -133,6 +133,10 @@ is reachable through the `incus-compose incus` passthrough, which runs any
 | `port`                       | `port`                       | A stopped instance answers too.                                |
 | -                            | `port-forward`               | No docker equivalent: reaches a port that was never published. |
 
+`attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats` and `wait`
+are accepted, print a warning, do nothing and exit 0. The global
+`--all-resources` and `--compatibility` print a warning and are ignored.
+
 ## Shell Completion
 
 `incus-compose completion <shell>` prints a script for `bash`, `zsh`, `fish` or

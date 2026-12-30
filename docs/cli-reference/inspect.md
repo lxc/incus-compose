@@ -72,6 +72,9 @@ incus-compose config [SERVICE...]
 | `--variables`    | Print model variables and default values     |
 | `-o`, `--output` | Save to file                                 |
 
+`--lock-image-digests` and `--resolve-image-digests` print a warning and are
+ignored.
+
 ## logs
 
 View container output.
