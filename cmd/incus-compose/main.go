@@ -668,6 +668,7 @@ func newRootCommand() *cli.Command {
 
 	commands := []*cli.Command{
 		newUpCommand(g),
+		newWatchCommand(g),
 		newDownCommand(g),
 		newRmCommand(g),
 		newBuildCommand(g),

@@ -1,8 +1,10 @@
 package testlib
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -56,15 +58,26 @@ func RunCompose(ctx context.Context, t *testing.T, project, dir string, env []st
 func RunComposeStderr(ctx context.Context, t *testing.T, project, dir string, env []string, args ...string) (string, string, error) {
 	t.Helper()
 
+	full, env := composeArgs(project, dir, env, args)
+	return ExecStderr(ctx, t, RepoRoot(t), env, ComposeBin(t), full...)
+}
+
+// StartCompose starts incus-compose without waiting for it to exit.
+func StartCompose(ctx context.Context, t *testing.T, project, dir string, env []string, args ...string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer, error) {
+	t.Helper()
+
+	full, env := composeArgs(project, dir, env, args)
+	return startExec(ctx, t, RepoRoot(t), env, ComposeBin(t), full...)
+}
+
+func composeArgs(project, dir string, env []string, args []string) ([]string, []string) {
 	full := []string{}
 	if len(env) > 0 {
 		full = append(full, "--os-env")
 	}
-
 	if dir != "" {
 		full = append(full, "--project-directory", dir)
 	}
-
 	full = append(full, Args(project, args...)...)
 
 	// A race report leaves the exit code at 0, so a run that found one passes.
@@ -72,6 +85,5 @@ func RunComposeStderr(ctx context.Context, t *testing.T, project, dir string, en
 	if cover := os.Getenv(EnvCoverDir); cover != "" {
 		env = append(env, "GOCOVERDIR="+cover)
 	}
-
-	return ExecStderr(ctx, t, RepoRoot(t), env, ComposeBin(t), full...)
+	return full, env
 }

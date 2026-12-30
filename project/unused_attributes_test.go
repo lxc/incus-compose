@@ -84,6 +84,33 @@ services:
 	assert.Empty(t, findings, "fully supported file should produce no findings")
 }
 
+func TestUnusedAttributes_DevelopWatchSupported(t *testing.T) {
+	t.Parallel()
+
+	path := writeCompose(t, `
+services:
+  web:
+    image: docker.io/nginx:alpine
+    develop:
+      watch:
+        - path: .
+          action: sync+exec
+          target: /app
+          include: ["*.go"]
+          ignore: ["vendor/"]
+          initial_sync: true
+          exec:
+            command: ["app", "reload"]
+            user: "1000"
+            privileged: true
+            working_dir: /app
+            environment:
+              RELOAD: "1"
+`)
+	findings := loadWithWarnings(t, path)
+	assert.Empty(t, findings)
+}
+
 func TestUnusedAttributes_RemovedParentReportedOnce(t *testing.T) {
 	t.Parallel()
 

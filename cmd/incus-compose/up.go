@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -207,6 +208,19 @@ func newUpCommand(g *globalFlags) *cli.Command {
 				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_QUIET_PULL"),
 			},
 			&cli.BoolFlag{
+				Name:        "quiet-build",
+				Usage:       "Build without printing progress information",
+				Destination: &f.Args.QuietBuild,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_QUIET_BUILD"),
+			},
+			&cli.BoolFlag{
+				Name:        "watch",
+				Aliases:     []string{"w"},
+				Usage:       "Watch for file changes after starting services",
+				Destination: &f.Args.Watch,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_WATCH"),
+			},
+			&cli.BoolFlag{
 				Name:        "no-log-prefix",
 				Usage:       "Don't print prefix in logs",
 				Destination: &f.Args.NoLogPrefix,
@@ -226,6 +240,12 @@ func newUpCommand(g *globalFlags) *cli.Command {
 
 			args := newUpArgs(ctx, cmd, g, f)
 			args.Scale = scale
+			if args.Watch && args.Detach {
+				return errors.New("--detach is incompatible with --watch")
+			}
+			if args.Watch && args.Build == client.BuildNever {
+				return errors.New("--no-build is incompatible with --watch")
+			}
 
 			return up(ctx, args)
 		},
@@ -257,13 +277,18 @@ type upArgs struct {
 	RemoveOrphans     bool
 	NoColor           bool
 	QuietPull         bool
+	QuietBuild        bool
 	NoLogPrefix       bool
 	Timestamps        bool
-	Debug             bool
-	Trace             bool
-	Workers           int
-	Writer            io.Writer
-	ErrWriter         io.Writer
+	Watch             bool
+	// BuildDeveloped rebuilds the services that have a develop section, like docker
+	// compose watch does and up --watch does not.
+	BuildDeveloped bool
+	Debug          bool
+	Trace          bool
+	Workers        int
+	Writer         io.Writer
+	ErrWriter      io.Writer
 }
 
 // upFlags is where up's flags land: Args for what up() takes as it is, the
@@ -309,7 +334,27 @@ func parsePullMode(value string) client.PullMode {
 	}
 }
 
+// buildImages rebuilds the images of the forced services, and nothing else.
+func buildImages(ctx context.Context, c *client.Client, resources map[string][]client.Resource, forced map[string]bool, workers int, opts ...client.Option) error {
+	stack := client.NewStack(c, client.StackWorkers(workers), client.StackFailFast())
+	for service := range forced {
+		for _, r := range resources[service] {
+			image, ok := r.(*client.Image)
+			if ok && image.Config.Build != nil {
+				stack.Add(image)
+			}
+		}
+	}
+
+	return stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure, opts...)
+}
+
 func up(ctx context.Context, args upArgs) error {
+	if args.Watch {
+		var stopNotify context.CancelFunc
+		ctx, stopNotify = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stopNotify()
+	}
 	if args.NoColor {
 		ctx = context.WithValue(ctx, noColorKey{}, true)
 	}
@@ -335,6 +380,14 @@ func up(ctx context.Context, args upArgs) error {
 			err := client.ErrNotFound.WithKindName(client.KindInstance, s)
 			globalClient.LogError("Service not found", "service", s)
 			return errLogged.Wrap(err)
+		}
+	}
+
+	// The services whose image is rebuilt even when one exists.
+	forced := map[string]bool{}
+	for name, service := range p.Services {
+		if service.Build != nil && (args.Build == client.BuildForce || (args.BuildDeveloped && service.Develop != nil)) {
+			forced[name] = true
 		}
 	}
 
@@ -379,6 +432,18 @@ func up(ctx context.Context, args upArgs) error {
 
 	c.LogDebug("Running on network type", "type", c.NetworkType())
 
+	// Watching starts before anything is pulled or started, so no edit is missed,
+	// and on a clone made before up attaches its DNS and progress hooks.
+	var watchC *client.Client
+	var watch fileWatch
+	if args.Watch {
+		watchC = c.Clone()
+		watch, err = startWatch(ctx, p, watchC, watchArgsFromUp(args))
+		if err != nil {
+			return err
+		}
+	}
+
 	// The recreate client has own errors it ignores and it registers
 	// its own hooks (DNSWatcher).
 	rc := c.Clone()
@@ -409,6 +474,13 @@ func up(ctx context.Context, args upArgs) error {
 	buildInfo := client.BuildInfo{
 		Mode:             args.Build,
 		PreferredBuilder: args.Builder,
+		Quiet:            args.QuietBuild,
+	}
+	// Forced images are built on their own; everything after that takes what is there.
+	forceInfo := buildInfo
+	forceInfo.Mode = client.BuildForce
+	if buildInfo.Mode == client.BuildForce {
+		buildInfo.Mode = client.BuildAuto
 	}
 
 	runOptions := []client.Option{client.OptionTimeout(args.Timeout)}
@@ -628,11 +700,17 @@ func up(ctx context.Context, args upArgs) error {
 
 	c.LogDebug("Ensure", "resources", stack.All())
 
-	startOptions := append(append([]client.Option{}, runOptions...), client.OptionCreate())
-	if buildInfo.Mode != client.BuildAuto || buildInfo.PreferredBuilder != "" {
-		startOptions = append(startOptions, client.OptionBuild(buildInfo))
-	}
+	startOptions := append(append([]client.Option{}, runOptions...),
+		client.OptionCreate(),
+		client.OptionBuild(buildInfo),
+	)
 	startOptions = append(startOptions, client.OptionDependencyTimeout(args.DependencyTimeout))
+
+	err = buildImages(ctx, c, myResources, forced, args.Workers, append(slices.Clone(startOptions), client.OptionBuild(forceInfo))...)
+	if err != nil {
+		c.LogError("Building images", "error", err)
+		return errLogged.Wrap(err)
+	}
 
 	err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure, startOptions...)
 	if err != nil {
@@ -669,17 +747,8 @@ func up(ctx context.Context, args upArgs) error {
 	// `up` recreates a container whose image changed, whatever changed
 	// it, `pull` included (#271). An image override is preserved unless
 	// a forced build actually reuploaded its service image.
-	stale, dropOverrides := staleInstances(myResources, buildInfo.Mode == client.BuildForce)
+	stale, dropOverrides := staleInstances(myResources, forced)
 	if len(stale) > 0 {
-		recreateOptions := append([]client.Option{}, startOptions...)
-		if buildInfo.Mode == client.BuildForce {
-			// The first ensure already built the image; do not build it again here.
-			recreateOptions = append(recreateOptions, client.OptionBuild(client.BuildInfo{
-				Mode:             client.BuildAuto,
-				PreferredBuilder: buildInfo.PreferredBuilder,
-			}))
-		}
-
 		c.LogDebug("Recreating outdated instances", "instances", stale)
 
 		myResources, stack, err = recreateStaleInstances(ctx, p, c, recreateStaleArgs{
@@ -691,7 +760,7 @@ func up(ctx context.Context, args upArgs) error {
 			Workers:       args.Workers,
 			Timeout:       args.Timeout,
 			StartUpdated:  !args.NoStart,
-			StartOptions:  recreateOptions,
+			StartOptions:  startOptions,
 			BackfillDNS:   len(dnsConfigs) > 0,
 			Pull:          pullMode,
 		})
@@ -732,6 +801,48 @@ func up(ctx context.Context, args upArgs) error {
 		return errLogged.Wrap(err)
 	}
 
+	stopAttached := func() error {
+		return stop(context.WithoutCancel(ctx), p, rc, stopArgs{
+			Timeout:  args.Timeout,
+			NoDeps:   args.NoDeps,
+			Services: args.Services,
+			Workers:  args.Workers,
+			Debug:    args.Debug,
+			Scale:    scale,
+			Writer:   args.ErrWriter,
+			Reverse:  true,
+		})
+	}
+
+	if args.Watch {
+		// The watcher draws its own progress; two renderers would fight over the terminal.
+		if progress != nil {
+			progress.Stop(c)
+		}
+
+		// Compared with the hash this up used: a file edited since is the watcher's to apply.
+		drifted := map[string]bool{}
+		for service, resources := range myResources {
+			for _, inst := range watchInstances(resources, service) {
+				if !inst.IsEnsured() || inst.ConfigChanged() {
+					drifted[service] = true
+				}
+			}
+		}
+
+		watchArgs := watchArgsFromUp(args)
+		watchArgs.Options = runOptions
+		err = runWatch(ctx, p, watchC, watch, drifted, watchArgs)
+		err = errors.Join(err, c.Detach(watchC))
+		if ctx.Err() == nil && err != nil {
+			return err
+		}
+		if args.Detach || args.NoStart {
+			return nil
+		}
+		return stopAttached()
+	}
+
 	// Nothing was started, so there is nothing to stream logs from.
 	if args.Detach || args.NoStart {
 		_ = c.Done()
@@ -758,26 +869,17 @@ func up(ctx context.Context, args upArgs) error {
 	// The interrupt that ended the log stream should stop the
 	// services but preserve instances, volumes and networks,
 	// matching the behavior of `docker compose up` on Ctrl-C.
-	return stop(ctx, p, rc, stopArgs{
-		Timeout:  args.Timeout,
-		NoDeps:   args.NoDeps,
-		Services: args.Services,
-		Workers:  args.Workers,
-		Debug:    args.Debug,
-		Scale:    scale,
-		Writer:   args.ErrWriter,
-		Reverse:  true,
-	})
+	return stopAttached()
 }
 
 // staleInstances returns the ensured instances created from an older service
 // config or image, and the overrides a forced build reupload drops, sorted by
 // Incus name.
-func staleInstances(resources map[string][]client.Resource, buildForce bool) ([]client.Resource, map[string]bool) {
+func staleInstances(resources map[string][]client.Resource, forced map[string]bool) ([]client.Resource, map[string]bool) {
 	stale := []client.Resource{}
 	dropOverrides := map[string]bool{}
 
-	for _, res := range resources {
+	for service, res := range resources {
 		var image *client.Image
 		for _, r := range res {
 			i, ok := r.(*client.Image)
@@ -807,7 +909,7 @@ func staleInstances(resources map[string][]client.Resource, buildForce bool) ([]
 			// said so, is not undone: #271 is about a change to the image the
 			// compose file names, and this instance deliberately runs another.
 			overridden := client.ImageOverridden(info.Config, image.IncusName())
-			uploaded := buildForce && image.Created()
+			uploaded := forced[service] && image.Created()
 			if instance.ConfigChanged() || uploaded || (!overridden && imageChanged(info.Config["volatile.base_image"], image.State().IncusAlias)) {
 				stale = append(stale, instance)
 			}
@@ -860,6 +962,7 @@ type recreateStaleArgs struct {
 	Timeout       time.Duration
 	StartUpdated  bool
 	StartOptions  []client.Option
+	KeepSurplus   bool
 	BackfillDNS   bool
 	Pull          client.PullMode
 }
@@ -1095,7 +1198,11 @@ func recreateStaleInstances(ctx context.Context, p *project.Project, c *client.C
 
 		// Delete drops them from the client, so Start below runs on
 		// the resources this rebuild registers rather than the dead ones.
-		resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesRemoveSurplus())
+		resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale)}
+		if !args.KeepSurplus {
+			resourceOpts = append(resourceOpts, project.ResourcesRemoveSurplus())
+		}
+		resources, err := p.Resources(ctx, c, resourceOpts...)
 		if err != nil {
 			c.LogError("Getting project resources after the teardown", "error", err)
 			return nil, nil, errLogged.Wrap(err)

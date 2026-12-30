@@ -309,35 +309,7 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 	if len(service.PostStart) > 0 {
 		postRun = make([]client.PostRunHook, 0, len(service.PostStart))
 		for _, hook := range service.PostStart {
-			env := make(map[string]string, len(service.Environment)+len(hook.Environment))
-			for k, v := range service.Environment {
-				if v != nil {
-					env[k] = *v
-				}
-			}
-			for k, v := range hook.Environment {
-				if v != nil {
-					env[k] = *v
-				}
-			}
-
-			user := hook.User
-			if user == "" {
-				user = service.User
-			}
-
-			workingDir := hook.WorkingDir
-			if workingDir == "" {
-				workingDir = service.WorkingDir
-			}
-
-			postRun = append(postRun, client.PostRunHook{
-				Command:     hook.Command,
-				User:        user,
-				Privileged:  hook.Privileged || service.Privileged,
-				WorkingDir:  workingDir,
-				Environment: env,
-			})
+			postRun = append(postRun, serviceHook(service, hook))
 		}
 	}
 
@@ -395,6 +367,38 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 	}
 
 	return instance, resources, nil
+}
+
+// serviceHook translates a compose service hook to an instance command.
+func serviceHook(service types.ServiceConfig, hook types.ServiceHook) client.PostRunHook {
+	env := make(map[string]string, len(service.Environment)+len(hook.Environment))
+	for k, v := range service.Environment {
+		if v != nil {
+			env[k] = *v
+		}
+	}
+	for k, v := range hook.Environment {
+		if v != nil {
+			env[k] = *v
+		}
+	}
+
+	user := hook.User
+	if user == "" {
+		user = service.User
+	}
+	workingDir := hook.WorkingDir
+	if workingDir == "" {
+		workingDir = service.WorkingDir
+	}
+
+	return client.PostRunHook{
+		Command:     hook.Command,
+		User:        user,
+		Privileged:  hook.Privileged || service.Privileged,
+		WorkingDir:  workingDir,
+		Environment: env,
+	}
 }
 
 func filterRunnerDevices(devices []client.InstanceDevice) []client.InstanceDevice {
@@ -1323,6 +1327,40 @@ func nicCarriesIPv6NAT(dev client.InstanceDevice) bool {
 	}
 }
 
+type volumeOptions struct {
+	seed   bool
+	sync   bool
+	remote bool
+	name   string
+}
+
+func volumeOptionsFor(cVol types.ServiceVolumeConfig) (volumeOptions, error) {
+	var options volumeOptions
+	if cVol.Extensions == nil {
+		return options, nil
+	}
+
+	var ext struct {
+		Seed   bool   `mapstructure:"seed"`
+		Sync   bool   `mapstructure:"sync"`
+		Remote bool   `mapstructure:"remote"`
+		Name   string `mapstructure:"name"`
+	}
+	ok, err := cVol.Extensions.Get("x-incus-compose", &ext)
+	if err != nil {
+		return options, err
+	}
+	if ok {
+		// A synced volume is a seeded one that holds nothing else.
+		options.seed = ext.Seed || ext.Sync
+		options.sync = ext.Sync
+		options.remote = ext.Remote
+		options.name = ext.Name
+	}
+
+	return options, nil
+}
+
 // instanceVolumeDevices builds disk, bind, and tmpfs devices for a service's
 // volumes plus the shm_size tmpfs. It returns any storage volume resources
 // and the files map for single-file binds.
@@ -1333,26 +1371,11 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 	files := []client.InstanceFile{}
 
 	for _, cVol := range service.Volumes {
-		seed := false
-		remote := false
-		var volumeName string
-		if cVol.Extensions != nil {
-			var ext struct {
-				Seed   bool   `mapstructure:"seed"`
-				Remote bool   `mapstructure:"remote"`
-				Name   string `mapstructure:"name"`
-			}
-			ok, err := cVol.Extensions.Get("x-incus-compose", &ext)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-
-			if ok {
-				seed = ext.Seed
-				remote = ext.Remote
-				volumeName = ext.Name
-			}
+		options, err := volumeOptionsFor(cVol)
+		if err != nil {
+			return nil, nil, nil, err
 		}
+		seed, remote, volumeName := options.seed, options.remote, options.name
 
 		cVol.Type = inferVolumeType(cVol)
 
@@ -1466,6 +1489,7 @@ func instanceVolumeDevices(c *client.Client, p *types.Project, service types.Ser
 						ImageResource: image,
 						User:          user,
 						HostPath:      cVol.Source,
+						Sync:          options.sync,
 						Pool:          c.Config().DefaultStoragePool,
 						Target:        volTarget,
 						OverrideName:  volumeName,

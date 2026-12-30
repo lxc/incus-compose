@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -95,6 +96,7 @@ func TestCommandsRejectBadScale(t *testing.T) {
 		{name: "start", cmd: newStartCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
 		{name: "stop", cmd: newStopCommand(&globalFlags{}, "stop", ""), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
 		{name: "restart", cmd: newRestartCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
+		{name: "watch", cmd: newWatchCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
 	}
 
 	for _, tt := range tests {
@@ -162,6 +164,71 @@ func TestImageChanged(t *testing.T) {
 			assert.Equal(t, tt.want, imageChanged(tt.baseImage, tt.alias))
 		})
 	}
+}
+
+func TestE2EStaleInstancesDropOverridesAfterForcedBuild(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	skipIfNoBuilder(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"Dockerfile": "FROM docker.io/library/busybox:glibc\nRUN echo one > /version\n",
+		"compose.yaml": `services:
+  web:
+    image: localhost/stale-override:latest
+    build:
+      context: .
+      no_cache: true
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil,
+		"-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--no-dns")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"),
+		[]byte("FROM docker.io/library/busybox:glibc\nRUN echo two > /version\n"), 0o600))
+
+	p, err := project.New().Load(ctx, project.LoadFiles([]string{compose}))
+	require.NoError(t, err)
+	c := projectClient(ctx, t, pn)
+	defer func() { _ = c.Done() }()
+	resources, err := p.Resources(ctx, c)
+	require.NoError(t, err)
+	var image *client.Image
+	var inst *client.Instance
+	for _, resource := range resources["web"] {
+		switch resource := resource.(type) {
+		case *client.Image:
+			image = resource
+		case *client.Instance:
+			inst = resource
+		}
+	}
+	require.NotNil(t, image)
+	require.NotNil(t, inst)
+	require.NoError(t, inst.Ensure(ctx))
+	serviceImage := inst.State().IncusInstance.Config["user.image_alias"]
+	require.Equal(t, image.IncusName(), serviceImage)
+
+	require.NoError(t, image.Ensure(ctx, client.OptionCreate(), client.OptionBuild(client.BuildInfo{Mode: client.BuildForce})))
+	require.True(t, image.Created(), "the changed rootfs must upload a new image")
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	err = conn.PatchInstanceConfig(ctx, c.IncusProject(), inst.IncusName(), map[string]string{
+		client.ImageOverrideKey:   "docker.io/library/busybox:1.37-glibc",
+		client.ImageOverrideOfKey: serviceImage,
+	})
+	require.NoError(t, err)
+	require.NoError(t, inst.Ensure(ctx))
+	require.True(t, client.ImageOverridden(inst.State().IncusInstance.Config, image.IncusName()))
+
+	stale, dropOverrides := staleInstances(resources, map[string]bool{"web": true})
+	require.Len(t, stale, 1)
+	assert.Equal(t, inst.IncusName(), stale[0].IncusName())
+	assert.True(t, dropOverrides[inst.IncusName()])
 }
 
 func TestUpCommand_NetworkDriverFlag(t *testing.T) {

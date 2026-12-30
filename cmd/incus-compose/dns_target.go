@@ -280,6 +280,37 @@ func resolveDNSIPs(ctx context.Context, c *client.Client, timeout time.Duration)
 	return addrs, nil
 }
 
+// setDNSDefaults points p's instance defaults at the running DNS sidecar and
+// returns the ACL subject for it, empty when there is no sidecar.
+func setDNSDefaults(ctx context.Context, p *project.Project, c *client.Client, timeout time.Duration) string {
+	if p.ClientConfig.DNS.Disabled {
+		return ""
+	}
+
+	addrs, err := resolveDNSIPs(ctx, c, timeout)
+	if err != nil {
+		return ""
+	}
+
+	zone := p.ClientConfig.DNS.Zone
+	if zone == "" {
+		config, err := c.Global().ProjectConfig(p.Name)
+		if err == nil && config[shared.DNSZoneKey] != "" {
+			zone = config[shared.DNSZoneKey]
+		} else {
+			zone = p.Name + "." + project.DefaultDNSZoneSuffix
+		}
+	}
+
+	if p.InstanceDefaults == nil {
+		p.InstanceDefaults = map[string]string{}
+	}
+	p.InstanceDefaults["oci.dns.nameservers"] = addrs[0].String()
+	p.InstanceDefaults["oci.dns.search"] = strings.TrimSuffix(zone, ".")
+
+	return formatHostCIDRs(addrs)
+}
+
 // formatHostCIDRs formats addresses as comma-joined host CIDRs (/32 for IPv4, /128 for IPv6).
 func formatHostCIDRs(addrs []netip.Addr) string {
 	cidrs := make([]string, len(addrs))

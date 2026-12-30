@@ -39,6 +39,7 @@ func serviceHash(service types.ServiceConfig, files []client.InstanceFile, wd st
 	service.Scale = nil
 	service.DependsOn = nil
 	service.Profiles = nil
+	service.Develop = nil
 
 	// The pointer is shared with the project's service, so clear a copy.
 	if service.Deploy != nil {
