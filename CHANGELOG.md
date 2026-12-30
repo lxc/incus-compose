@@ -31,6 +31,12 @@ form.
   @jochumdev)
 - `build --quiet/-q` suppresses the builder's progress output; a failed build
   still prints the builder's error output. (by @jochumdev)
+- `ps --orphans` lists instances not defined in the Compose file; such true
+  orphans are now hidden by default, as in docker compose ps. One-offs keep
+  showing and naming their service, and both now print their image. (by
+  @jochumdev)
+- `ps` ellipsizes long cells to the terminal width, as docker compose ps does;
+  `--no-trunc` disables it, and piped output is never truncated. (by @jochumdev)
 
 ### Changed
 
@@ -41,6 +47,12 @@ form.
   compare an artifact hash. An upload replaces the image, and `up --build`
   recreates the services using it. Images built by older versions upload once to
   record the new fingerprint. (by @jochumdev)
+
+### Fixed
+
+- `ps --services` only lists services with a visible instance; previously a
+  service whose instances were all filtered out (stopped, without `--all`) still
+  appeared. (by @jochumdev)
 
 ## [v1.5.3] - 2026-12-31
 
