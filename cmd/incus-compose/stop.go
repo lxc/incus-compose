@@ -180,6 +180,11 @@ func newStopCommand(name, usage string) *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			scale, err := parseScale(cmd.StringSlice("scale"))
+			if err != nil {
+				return err
+			}
+
 			if cmd.Bool("no-color") {
 				ctx = context.WithValue(ctx, noColorKey{}, true)
 			}
@@ -206,7 +211,7 @@ func newStopCommand(name, usage string) *cli.Command {
 				Services: cmd.Args().Slice(),
 				NoDeps:   !cmd.Bool("with-deps"),
 				Force:    kill,
-				Scale:    parseScale(cmd.StringSlice("scale")),
+				Scale:    scale,
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),
 				Writer:   cmd.Root().ErrWriter,

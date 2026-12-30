@@ -165,6 +165,11 @@ func newStartCommand() *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			scale, err := parseScale(cmd.StringSlice("scale"))
+			if err != nil {
+				return err
+			}
+
 			if cmd.Bool("no-color") {
 				ctx = context.WithValue(ctx, noColorKey{}, true)
 			}
@@ -184,7 +189,7 @@ func newStartCommand() *cli.Command {
 			return start(ctx, p, c, startArgs{
 				Services: cmd.Args().Slice(),
 				WithDeps: cmd.Bool("with-deps"),
-				Scale:    parseScale(cmd.StringSlice("scale")),
+				Scale:    scale,
 				Timeout:  cmd.Duration("timeout"),
 				Workers:  cmd.Root().Int("workers"),
 				Debug:    cmd.Root().Bool("debug"),

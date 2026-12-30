@@ -65,7 +65,13 @@ func newWatchCommand() *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			scale, err := parseScale(cmd.StringSlice("scale"))
+			if err != nil {
+				return err
+			}
+
 			args := watchUpArgs(ctx, cmd)
+			args.Scale = scale
 			if !cmd.Bool("no-up") {
 				return up(ctx, args)
 			}
@@ -104,7 +110,6 @@ func watchUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
 		LoadOptions:       buildLoadOptions(ctx, cmd),
 		Timeout:           cmd.Duration("timeout"),
 		DependencyTimeout: cmd.Duration("dependency-timeout"),
-		Scale:             parseScale(cmd.StringSlice("scale")),
 		Pull:              cmd.String("pull"),
 		PullMode:          parsePullMode(cmd.String("pull")),
 		Build:             client.BuildAuto,

@@ -185,7 +185,13 @@ func newUpCommand() *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			scale, err := parseScale(cmd.StringSlice("scale"))
+			if err != nil {
+				return err
+			}
+
 			args := newUpArgs(ctx, cmd)
+			args.Scale = scale
 			if args.Watch && args.Detach {
 				return errors.New("--detach is incompatible with --watch")
 			}
@@ -252,7 +258,6 @@ func newUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
 		NoStart:           cmd.Bool("no-start"),
 		Timeout:           cmd.Duration("timeout"),
 		DependencyTimeout: cmd.Duration("dependency-timeout"),
-		Scale:             parseScale(cmd.StringSlice("scale")),
 		Pull:              cmd.String("pull"),
 		PullMode:          parsePullMode(cmd.String("pull")),
 		Build:             build,
@@ -334,14 +339,12 @@ func up(ctx context.Context, args upArgs) error {
 		return errLogged.Wrap(err)
 	}
 
-	if len(args.Services) > 0 {
-		for _, s := range args.Services {
-			_, ok := p.Services[s]
-			if !ok {
-				err := client.ErrNotFound.WithKindName(client.KindInstance, s)
-				globalClient.LogError("Service not found", "service", s)
-				return errLogged.Wrap(err)
-			}
+	for _, s := range slices.Concat(args.Services, slices.Sorted(maps.Keys(args.Scale))) {
+		_, ok := p.Services[s]
+		if !ok {
+			err := client.ErrNotFound.WithKindName(client.KindInstance, s)
+			globalClient.LogError("Service not found", "service", s)
+			return errLogged.Wrap(err)
 		}
 	}
 
@@ -896,18 +899,24 @@ func imageChanged(baseImage string, alias *incusApi.ImageAliasesEntry) bool {
 	return alias != nil && alias.Target != "" && alias.Target != baseImage
 }
 
-// parseScale parses --scale flags of the form "service=num".
-func parseScale(values []string) map[string]int {
-	scaleOverrides := make(map[string]int)
-	for _, s := range values {
-		parts := strings.SplitN(s, "=", 2)
-		if len(parts) == 2 {
-			if n, err := strconv.Atoi(parts[1]); err == nil {
-				scaleOverrides[parts[0]] = n
-			}
+// parseScale parses replica counts of the form "service=num".
+func parseScale(values []string) (map[string]int, error) {
+	scale := map[string]int{}
+	for _, value := range values {
+		service, replicas, ok := strings.Cut(value, "=")
+		if !ok || service == "" {
+			return nil, fmt.Errorf("invalid scale %q: must be SERVICE=NUM", value)
 		}
+
+		n, err := strconv.Atoi(replicas)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("invalid scale %q: the replica count must be a non-negative integer", value)
+		}
+
+		scale[service] = n
 	}
-	return scaleOverrides
+
+	return scale, nil
 }
 
 type recreateStaleArgs struct {
