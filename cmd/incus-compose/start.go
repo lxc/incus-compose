@@ -58,7 +58,8 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 	// derives what each instance wants from it too.
 	dnsSubject := setDNSDefaults(ctx, p, c, args.Timeout)
 
-	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale)}
+	// Only a --scale for a service may remove its replicas.
+	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale), project.ResourcesKeepUnscaled()}
 	if args.KeepSurplus {
 		resourceOpts = append(resourceOpts, project.ResourcesKeepSurplus())
 	}

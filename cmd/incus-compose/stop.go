@@ -58,7 +58,8 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 		return errLogged.Wrap(err)
 	}
 
-	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale), project.ResourcesNoPlacement()}
+	// Only a --scale for a service may remove its replicas.
+	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale), project.ResourcesNoPlacement(), project.ResourcesKeepUnscaled()}
 	if args.KeepSurplus {
 		resourceOpts = append(resourceOpts, project.ResourcesKeepSurplus())
 	}
