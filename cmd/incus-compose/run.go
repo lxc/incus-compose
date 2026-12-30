@@ -47,6 +47,7 @@ type runArgs struct {
 	NoDeps        bool
 	Detach        bool
 	NoTTY         bool
+	Quiet         bool
 	QuietPull     bool
 	RemoveOrphans bool
 	Build         client.BuildInfo
@@ -90,7 +91,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 	}
 
 	var progress *progressRenderer
-	if !args.Debug {
+	if !args.Debug && !args.Quiet {
 		progress = newProgressRenderer(args.ErrWriter, progressMode(ctx), noColor(ctx), "run")
 		progress.Start(ctx, c)
 		defer progress.Stop(c)
@@ -100,7 +101,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		Services:        []string{args.Service},
 		WithDeps:        !args.NoDeps,
 		IgnoreBuildable: true,
-		Quiet:           args.QuietPull,
+		Quiet:           args.QuietPull || args.Quiet,
 		Pull:            args.Pull,
 		Workers:         args.Workers,
 		Debug:           args.Debug,
@@ -162,7 +163,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		client.OptionTimeout(args.Timeout),
 		client.OptionPullMode(args.Pull),
 	}
-	if args.Build.Mode != client.BuildAuto || args.Build.PreferredBuilder != "" {
+	if args.Build.Mode != client.BuildAuto || args.Build.PreferredBuilder != "" || args.Build.Quiet {
 		opts = append(opts, client.OptionBuild(args.Build))
 	}
 
@@ -567,6 +568,17 @@ func newRunCommand() *cli.Command {
 				Sources: cli.EnvVars("INCUS_COMPOSE_RUN_QUIET_PULL"),
 			},
 			&cli.BoolFlag{
+				Name:    "quiet",
+				Aliases: []string{"q"},
+				Usage:   "Suppress progress output",
+				Sources: cli.EnvVars("INCUS_COMPOSE_RUN_QUIET"),
+			},
+			&cli.BoolFlag{
+				Name:    "quiet-build",
+				Usage:   "Suppress progress output from the build process",
+				Sources: cli.EnvVars("INCUS_COMPOSE_RUN_QUIET_BUILD"),
+			},
+			&cli.BoolFlag{
 				Name:    "remove-orphans",
 				Usage:   "Remove containers for services not defined in the Compose file",
 				Sources: cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
@@ -662,15 +674,20 @@ func newRunCommand() *cli.Command {
 				NoDeps:        cmd.Bool("no-deps"),
 				Detach:        cmd.Bool("detach"),
 				NoTTY:         cmd.Bool("no-tty"),
+				Quiet:         cmd.Bool("quiet"),
 				QuietPull:     cmd.Bool("quiet-pull"),
 				RemoveOrphans: cmd.Bool("remove-orphans"),
-				Build:         client.BuildInfo{Mode: buildMode, PreferredBuilder: cmd.String("builder")},
-				Pull:          pullMode,
-				Timeout:       cmd.Duration("timeout"),
-				Workers:       cmd.Root().Int("workers"),
-				Debug:         cmd.Root().Bool("debug"),
-				Writer:        cmd.Root().Writer,
-				ErrWriter:     cmd.Root().ErrWriter,
+				Build: client.BuildInfo{
+					Mode:             buildMode,
+					PreferredBuilder: cmd.String("builder"),
+					Quiet:            cmd.Bool("quiet-build"),
+				},
+				Pull:      pullMode,
+				Timeout:   cmd.Duration("timeout"),
+				Workers:   cmd.Root().Int("workers"),
+				Debug:     cmd.Root().Bool("debug"),
+				Writer:    cmd.Root().Writer,
+				ErrWriter: cmd.Root().ErrWriter,
 			})
 		},
 	}
