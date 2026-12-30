@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -1122,9 +1123,20 @@ func (r *Image) buildImage(ctx context.Context, c *Client, args Options) error {
 	// Once the first signal has canceled the build, a second one kills the
 	// process as before, in case the cleanup hangs on a daemon.
 	context.AfterFunc(buildCtx, stopSignals)
-	artifacts, err := builder(buildCtx, r.client, &buildCfg, r.incusName, r.arch, c.Global().Stdout(), c.Global().Stderr())
+	// A quiet build discards the builder's progress but buffers its error
+	// output, replayed only on failure so the cause stays visible.
+	stdout, stderr := c.Global().Stdout(), c.Global().Stderr()
+	var buildErr bytes.Buffer
+	if args.Build.Quiet {
+		stdout = io.Discard
+		stderr = &buildErr
+	}
+	artifacts, err := builder(buildCtx, r.client, &buildCfg, r.incusName, r.arch, stdout, stderr)
 	stopSignals()
 	if err != nil {
+		if args.Build.Quiet {
+			_, _ = io.Copy(c.Global().Stderr(), &buildErr)
+		}
 		return ErrCreate.WithText("building container image").Wrap(err)
 	}
 	defer r.client.WarnError(artifacts.Rootfs.Close, "Failure during close")

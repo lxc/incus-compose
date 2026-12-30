@@ -29,6 +29,8 @@ form.
 - `logs` and `events` accept `--since` and `--until` for compatibility; both are
   unsupported, print a warning when used, and are otherwise ignored. (by
   @jochumdev)
+- `build --quiet/-q` suppresses the builder's progress output; a failed build
+  still prints the builder's error output. (by @jochumdev)
 
 ### Changed
 

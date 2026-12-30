@@ -17,6 +17,7 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 	var pull string
 	var builder string
 	var services []string
+	var quiet bool
 
 	return &cli.Command{
 		Name:      "build",
@@ -46,6 +47,13 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 				Usage:       "Preferred builder, binary name or absolute path. Empty for auto-detect.",
 				Destination: &builder,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_BUILDER"),
+			},
+			&cli.BoolFlag{
+				Name:        "quiet",
+				Aliases:     []string{"q"},
+				Usage:       "Suppress the build output",
+				Destination: &quiet,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_QUIET"),
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -116,6 +124,7 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 			buildInfo := client.BuildInfo{
 				Mode:             client.BuildForce,
 				PreferredBuilder: builder,
+				Quiet:            quiet,
 			}
 
 			ensureOpts := []client.Option{
