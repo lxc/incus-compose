@@ -177,8 +177,8 @@ func backupVerifyDrift(m backupManifest, current []string) []backupVerifyResult 
 	return results
 }
 
-// projectVolumeNames returns the Incus names of the volumes the compose file
-// declares right now.
+// projectVolumeNames returns the Incus names of the volumes a backup taken now
+// would hold.
 func projectVolumeNames(ctx context.Context, p *project.Project, c *client.Client) ([]string, error) {
 	resources, err := p.Resources(ctx, c)
 	if err != nil {
@@ -188,7 +188,8 @@ func projectVolumeNames(ctx context.Context, p *project.Project, c *client.Clien
 	names := []string{}
 	for _, res := range resources {
 		for _, r := range res {
-			if r.Kind() != client.KindStorageVolume || slices.Contains(names, r.IncusName()) {
+			v, ok := r.(*client.StorageVolume)
+			if !ok || v.Config.HostPath != "" || slices.Contains(names, r.IncusName()) {
 				continue
 			}
 

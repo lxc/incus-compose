@@ -352,9 +352,9 @@ func (c *Connection) send(ctx context.Context, method string, path string, body 
 	return decoded, resp.Header.Get("ETag"), nil
 }
 
-// doRaw hands back the undecoded body of a /1.0 endpoint that answers with
-// something other than an API envelope. The caller closes it.
-func (c *Connection) doRaw(ctx context.Context, project string, method string, path string, query url.Values) (io.ReadCloser, error) {
+// doRaw hands back the response of a /1.0 endpoint that answers with something
+// other than an API envelope. The caller closes its body.
+func (c *Connection) doRaw(ctx context.Context, project string, method string, path string, query url.Values) (*http.Response, error) {
 	req, err := c.request(ctx, method, uriFor(project, path, query), nil)
 	if err != nil {
 		return nil, err
@@ -379,7 +379,7 @@ func (c *Connection) doRaw(ctx context.Context, project string, method string, p
 		return nil, api.StatusErrorf(decoded.Code, "%s", decoded.Error)
 	}
 
-	return resp.Body, nil
+	return resp, nil
 }
 
 // request builds a request against the connection's server.

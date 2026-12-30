@@ -47,10 +47,10 @@ func (c *Connection) asyncOperation(ctx context.Context, project string, method 
 }
 
 // asyncUpload is asyncOperation for a request that streams a body, which is
-// how an image is imported from tarballs. header carries what cannot be JSON.
-func (c *Connection) asyncUpload(ctx context.Context, project string, path string, body io.Reader, contentType string, header http.Header) (<-chan api.Operation, error) {
+// how an image or a volume is imported from tarballs. header carries what cannot be JSON.
+func (c *Connection) asyncUpload(ctx context.Context, project string, path string, query url.Values, body io.Reader, contentType string, header http.Header) (<-chan api.Operation, error) {
 	return c.async(ctx, project, http.MethodPost+" "+path, func(sendCtx context.Context) (*api.Response, error) {
-		resp, _, err := c.send(sendCtx, http.MethodPost, uriFor(project, path, nil), body, contentType, "", header)
+		resp, _, err := c.send(sendCtx, http.MethodPost, uriFor(project, path, query), body, contentType, "", header)
 
 		return resp, err
 	})

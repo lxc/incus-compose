@@ -67,6 +67,11 @@ form.
   prompting for confirmation unless `-f`, stopping running instances first with
   `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
   docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
+- `backup export -d DIR` writes a backup to files, with `--images` the project's
+  images too, and `backup restore -d DIR` loads them on another host. (by
+  @jochumdev)
+- `backup restore --down` runs `down --volumes` first, and `backup restore`
+  creates a missing project and missing volumes. (by @jochumdev)
 
 ### Changed
 
@@ -87,6 +92,8 @@ form.
   `start` as well as `up`, so `stop`, edit the source directory, `start`
   refreshes the volume; `restart` re-seeds too. Matching files are overwritten,
   other files in the volume are left untouched. (by @jochumdev)
+- `backup create` no longer copies seeded bind mounts, whose data is on the
+  host. (by @jochumdev)
 - Published ports with `nat: true` and no host IP now listen on IPv6 as well as
   IPv4, as in Docker. Existing instances change when they are recreated; set
   `host_ip: 0.0.0.0` to stay on IPv4 only. (by @tallica)

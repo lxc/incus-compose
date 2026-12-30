@@ -50,7 +50,7 @@ func newBackupDeleteCommand() *cli.Command {
 
 			backupConfig := resolveBackupConfig(cmd, p, c)
 
-			bc, err := backupClient(c)
+			bc, err := backupClient(c.Global(), c.Project())
 			if err != nil {
 				c.LogError("Getting the backup project", "error", err)
 				return errLogged.Wrap(err)

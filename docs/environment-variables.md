@@ -125,21 +125,23 @@ command's page in the [CLI Reference](cli-reference/index.md) lists its own
 variables, or run `incus-compose <command> --help` - every flag's env var is
 shown inline as `[$VAR_NAME]`.
 
-Nine flags are the deliberate exception and have **no** environment variable,
+Eleven flags are the deliberate exception and have **no** environment variable,
 because a forgotten shell variable would silently make every future invocation
 destructive or a no-op instead of just changing cosmetic output:
 
-| Flag         | Command          | Why                                                           |
-| ------------ | ---------------- | ------------------------------------------------------------- |
-| `--recreate` | `up`             | Would silently recreate containers on every `up`              |
-| `--project`  | `down`           | Would silently delete the whole project                       |
-| `--volumes`  | `down`           | Would silently delete volumes                                 |
-| `--dry-run`  | `exec`           | Would silently no-op every `exec`, breaking scripts           |
-| `--dry-run`  | `cp`             | Would silently no-op every copy                               |
-| `--dry-run`  | `port-forward`   | Would silently no-op every forward                            |
-| `--signal`   | `kill`           | Takes only `SIGKILL`, which is already the default            |
-| `--yes`      | `backup restore` | Would silently skip the confirmation on a destructive restore |
-| `--dry-run`  | `backup restore` | Would silently no-op every restore                            |
+| Flag          | Command          | Why                                                           |
+| ------------- | ---------------- | ------------------------------------------------------------- |
+| `--recreate`  | `up`             | Would silently recreate containers on every `up`              |
+| `--project`   | `down`           | Would silently delete the whole project                       |
+| `--volumes`   | `down`           | Would silently delete volumes                                 |
+| `--dry-run`   | `exec`           | Would silently no-op every `exec`, breaking scripts           |
+| `--dry-run`   | `cp`             | Would silently no-op every copy                               |
+| `--dry-run`   | `port-forward`   | Would silently no-op every forward                            |
+| `--signal`    | `kill`           | Takes only `SIGKILL`, which is already the default            |
+| `--overwrite` | `backup export`  | Would silently replace an earlier export                      |
+| `--down`      | `backup restore` | Would silently delete containers and volumes on a restore     |
+| `--yes`       | `backup restore` | Would silently skip the confirmation on a destructive restore |
+| `--dry-run`   | `backup restore` | Would silently no-op every restore                            |
 
 ### Project and Files
 

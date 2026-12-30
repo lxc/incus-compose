@@ -131,6 +131,24 @@ func (p *progressRenderer) Stop(c *client.Client) {
 	p.StopGlobal(c.Global())
 }
 
+// report shows work that is not an action on a resource. Without a renderer, as
+// under --debug, it does nothing.
+func (p *progressRenderer) report(ev progress.Event) {
+	if p == nil {
+		return
+	}
+
+	p.mu.Lock()
+	stopped := p.stopped
+	p.hasError = p.hasError || ev.Status == progress.Error
+	p.mu.Unlock()
+	if stopped {
+		return
+	}
+
+	p.proc.On(ev)
+}
+
 func (p *progressRenderer) handle(action client.Action, r client.Resource, _ client.Options, prog client.Progress) {
 	p.mu.Lock()
 	stopped := p.stopped

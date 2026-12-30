@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -425,6 +426,21 @@ func (r *StorageVolume) resolveUser(ctx context.Context) (*Owner, error) {
 	return &Owner{UID: state.UID, GID: state.GID}, nil
 }
 
+// createTarget returns the cluster member a new volume goes to, empty when
+// Incus is to pick or there is no choice.
+func (r *StorageVolume) createTarget() (string, error) {
+	if r.Config.Target != "" || !r.client.globalClient.IsClustered() {
+		return r.Config.Target, nil
+	}
+
+	remote, err := r.client.globalClient.IsStoragePoolRemote(r.Config.Pool)
+	if err != nil || remote {
+		return "", err
+	}
+
+	return r.client.globalClient.ServerName(), nil
+}
+
 func (r *StorageVolume) create(ctx context.Context) error {
 	config := map[string]string{}
 
@@ -458,16 +474,9 @@ func (r *StorageVolume) create(ctx context.Context) error {
 
 	// r.client.LogDebug("creating volume", "pool", r.Config.Pool, "volume", r.incusName)
 
-	target := r.Config.Target
-	if target == "" && r.client.globalClient.IsClustered() {
-		remote, err := r.client.globalClient.IsStoragePoolRemote(r.Config.Pool)
-		if err != nil {
-			return ErrCreate.Wrap(err)
-		}
-
-		if !remote {
-			target = r.client.globalClient.ServerName()
-		}
+	target, err := r.createTarget()
+	if err != nil {
+		return ErrCreate.Wrap(err)
 	}
 
 	conn, err := r.client.Connection()
@@ -879,14 +888,11 @@ func (r *StorageVolume) Backup(ctx context.Context, opts ...Option) error {
 	return r.client.hookAfter(ctx, ActionBackup, r, options, nil)
 }
 
-// Restore rewinds the volume to the restore point named by the backup config.
-// The instances holding it must be stopped; Incus refreshes a mounted volume
-// without complaint and the writes already in flight are not part of the backup.
+// Restore rewinds the volume to the restore point named by the backup config,
+// creating it from there when it was not ensured. The instances holding it must
+// be stopped; Incus refreshes a mounted volume without complaint and the writes
+// already in flight are not part of the backup.
 func (r *StorageVolume) Restore(ctx context.Context, opts ...Option) error {
-	if !r.IsEnsured() {
-		return ErrNotEnsured
-	}
-
 	options := NewOptions(opts...)
 	if options.BackupClient == nil {
 		return ErrUnsupportedAction.WithText("restore without OptionBackup doesn't work")
@@ -950,17 +956,33 @@ func (r *StorageVolume) Restore(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionRestore, r, options, err)
 	}
 
-	target := r.State().IncusVolume
 	req := incusApi.StorageVolumesPost{
 		Name:        r.incusName,
-		Type:        target.Type,
-		ContentType: target.ContentType,
+		Type:        mirror.Type,
+		ContentType: mirror.ContentType,
 		Source: incusApi.StorageVolumeSource{
 			Name:    backupName + "/" + options.BackupConfig.Timestamp,
 			Type:    "copy",
 			Pool:    options.BackupConfig.Pool,
-			Refresh: true,
+			Refresh: r.IsEnsured(),
 		},
+	}
+
+	copyArgs := iclient.CopyStoragePoolVolumeArgs{}
+	if r.IsEnsured() {
+		location := r.State().IncusVolume.Location
+		if location != "none" {
+			copyArgs.Target = location
+		}
+	} else {
+		// The backup carries the config of the volume it was taken from.
+		req.Config = mirror.Config
+		req.Description = mirror.Description
+
+		copyArgs.Target, err = r.createTarget()
+		if err != nil {
+			return r.client.hookAfter(ctx, ActionRestore, r, options, ErrRestoreFailed.Wrap(err))
+		}
 	}
 
 	if r.client.Project() != bc.Project() {
@@ -977,15 +999,39 @@ func (r *StorageVolume) Restore(ctx context.Context, opts ...Option) error {
 		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrUnknown.Wrap(err))
 	}
 
-	var copyArgs *iclient.CopyStoragePoolVolumeArgs
-	if target.Location != "" && target.Location != "none" {
-		copyArgs = &iclient.CopyStoragePoolVolumeArgs{Target: target.Location}
-	}
-
-	copyOp, err := conn.CopyStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, req, copyArgs)
+	copyOp, err := conn.CopyStoragePoolVolume(ctx, r.client.incusProject, r.Config.Pool, req, &copyArgs)
 	err = r.client.hookOperation(ctx, ActionRestore, r, options, copyOp, err)
 	if err != nil {
 		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrRestoreFailed.WithText("copy").Wrap(err))
+	}
+
+	return r.client.hookAfter(ctx, ActionRestore, r, options, nil)
+}
+
+// Import creates the volume from a tarball BackupExportVolume wrote.
+func (r *StorageVolume) Import(ctx context.Context, tarball io.Reader) error {
+	options := NewOptions()
+
+	err := r.client.hookBefore(ctx, ActionRestore, r, options, nil)
+	if err != nil {
+		return err
+	}
+
+	conn, err := r.client.Connection()
+	if err != nil {
+		return r.client.hookAfter(ctx, ActionRestore, r, options, err)
+	}
+
+	target, err := r.createTarget()
+	if err != nil {
+		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrRestoreFailed.Wrap(err))
+	}
+
+	op, err := conn.CreateStoragePoolVolumeFromBackup(ctx, r.client.incusProject, r.Config.Pool, r.incusName, tarball,
+		&iclient.CreateStoragePoolVolumeArgs{Target: target})
+	err = r.client.hookOperation(ctx, ActionRestore, r, options, op, err)
+	if err != nil {
+		return r.client.hookAfter(ctx, ActionRestore, r, options, ErrRestoreFailed.WithText("import").Wrap(err))
 	}
 
 	return r.client.hookAfter(ctx, ActionRestore, r, options, nil)

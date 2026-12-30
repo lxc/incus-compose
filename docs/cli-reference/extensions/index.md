@@ -5,15 +5,15 @@ split. The **compose** category is the `docker compose` verbs. Everything here
 is in the **extensions** category: it has no `docker compose` counterpart, or it
 does the job better than the counterpart does.
 
-| Command                         | Does                                                |
-| ------------------------------- | --------------------------------------------------- |
-| [`backup`](backup.md)           | Snapshot project data volumes into a backup project |
-| [`list`](#list)                 | List resources - the one to reach for over `ps`     |
-| [`port-forward`](#port-forward) | Forward a local TCP port into an instance           |
-| [`incus`](#incus)               | Run an `incus` command in the project context       |
-| [`healthd`](#healthd)           | Manage the ic-healthd sidecar                       |
-| [`dns`](#dns)                   | Manage the ic-dns sidecar                           |
-| [`self-update`](#self-update)   | Update incus-compose to the latest release          |
+| Command                         | Does                                            |
+| ------------------------------- | ----------------------------------------------- |
+| [`backup`](backup.md)           | Back up, export and restore project volumes     |
+| [`list`](#list)                 | List resources - the one to reach for over `ps` |
+| [`port-forward`](#port-forward) | Forward a local TCP port into an instance       |
+| [`incus`](#incus)               | Run an `incus` command in the project context   |
+| [`healthd`](#healthd)           | Manage the ic-healthd sidecar                   |
+| [`dns`](#dns)                   | Manage the ic-dns sidecar                       |
+| [`self-update`](#self-update)   | Update incus-compose to the latest release      |
 
 ## list
 
