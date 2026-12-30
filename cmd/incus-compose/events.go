@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -39,6 +42,10 @@ func newEventsCommand() *cli.Command {
 				Usage:   "Output events as a stream of json objects, short for --format=json",
 				Sources: cli.EnvVars("INCUS_COMPOSE_EVENTS_JSON"),
 			},
+			&cli.BoolFlag{
+				Name:  "dry-run",
+				Usage: "Print the incus command instead of running it",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			globalClient := client.New(ctx)
@@ -67,6 +74,16 @@ func newEventsCommand() *cli.Command {
 			iArgs := []string{"monitor", "--format", format}
 			for _, t := range cmd.StringSlice("type") {
 				iArgs = append(iArgs, "--type", t)
+			}
+
+			if cmd.Bool("dry-run") {
+				execPath, err := exec.LookPath("incus")
+				if err != nil {
+					return errors.New("'incus' not found in PATH")
+				}
+
+				_, err = fmt.Fprintf(cmd.Root().Writer, "%s %s", execPath, strings.Join(iArgs, " "))
+				return err
 			}
 
 			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(cmd), []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)

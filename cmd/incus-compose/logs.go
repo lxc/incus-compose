@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"sync"
+	"time"
 
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/urfave/cli/v3"
@@ -21,13 +23,13 @@ type logWriter func(client.Resource, []byte)
 
 // instanceLog writes an instance's console log to out, then keeps streaming it
 // until the context is canceled when follow is set.
-func instanceLog(ctx context.Context, c *client.Client, inst *client.Instance, out logWriter, follow bool) error {
+func instanceLog(ctx context.Context, c *client.Client, inst *client.Instance, out logWriter, follow bool, tail int) error {
 	conn, err := c.Connection()
 	if err != nil {
 		return err
 	}
 
-	err = logBuffer(ctx, conn, c.IncusProject(), inst, out)
+	err = logBuffer(ctx, conn, c.IncusProject(), inst, out, tail)
 	if err != nil || !follow {
 		return err
 	}
@@ -36,8 +38,9 @@ func instanceLog(ctx context.Context, c *client.Client, inst *client.Instance, o
 }
 
 // logBuffer reads the saved console log buffer via GET /console (equivalent to
-// `incus console --show-log`).
-func logBuffer(ctx context.Context, conn *iclient.Connection, project string, inst *client.Instance, out logWriter) error {
+// `incus console --show-log`). When tail is positive, only the last tail lines
+// are passed to out.
+func logBuffer(ctx context.Context, conn *iclient.Connection, project string, inst *client.Instance, out logWriter, tail int) error {
 	reader, err := conn.GetInstanceConsoleLog(ctx, project, inst.IncusName())
 	if err != nil {
 		return client.ErrOperation.WithText("getting console log").Wrap(err)
@@ -47,6 +50,13 @@ func logBuffer(ctx context.Context, conn *iclient.Connection, project string, in
 	data, err := io.ReadAll(reader)
 	if err != nil {
 		return client.ErrOperation.WithText("reading console log").Wrap(err)
+	}
+
+	if tail > 0 {
+		lines := bytes.Split(data, []byte{'\n'})
+		if len(lines) > tail {
+			data = bytes.Join(lines[len(lines)-tail:], []byte{'\n'})
+		}
 	}
 
 	out(inst, data)
@@ -110,23 +120,27 @@ var logColors = []string{
 
 // logHandler handles formatting, output of log lines, and per-instance log goroutine tracking.
 type logHandler struct {
-	mu         sync.Mutex
-	out        io.Writer
-	colors     map[string]string // resource name -> color code
-	colorIndex int
-	maxWidth   int
-	noColor    bool
-	buffers    map[string]*bytes.Buffer // resource name -> line buffer
-	cancels    sync.Map                 // incus name -> context.CancelFunc
+	mu          sync.Mutex
+	out         io.Writer
+	colors      map[string]string // resource name -> color code
+	colorIndex  int
+	maxWidth    int
+	noColor     bool
+	noLogPrefix bool
+	timestamps  bool
+	buffers     map[string]*bytes.Buffer // resource name -> line buffer
+	cancels     sync.Map                 // incus name -> context.CancelFunc
 }
 
 // newLogFormatter creates a new log formatter.
-func newLogFormatter(out io.Writer, noColor bool) *logHandler {
+func newLogFormatter(out io.Writer, noColor, noLogPrefix, timestamps bool) *logHandler {
 	return &logHandler{
-		out:     out,
-		colors:  make(map[string]string),
-		buffers: make(map[string]*bytes.Buffer),
-		noColor: noColor,
+		out:         out,
+		colors:      make(map[string]string),
+		buffers:     make(map[string]*bytes.Buffer),
+		noColor:     noColor,
+		noLogPrefix: noLogPrefix,
+		timestamps:  timestamps,
 	}
 }
 
@@ -178,15 +192,23 @@ func (f *logHandler) write(r client.Resource, data []byte) {
 	}
 }
 
-// writeLine outputs a single line with prefix and color.
+// writeLine outputs a single line with optional timestamp, prefix and color.
 func (f *logHandler) writeLine(name string, line []byte) {
-	prefix := fmt.Sprintf("%-*s | ", f.maxWidth, name)
+	var prefix string
+	if !f.noLogPrefix {
+		prefix = fmt.Sprintf("%-*s | ", f.maxWidth, name)
+	}
+
+	var ts string
+	if f.timestamps {
+		ts = time.Now().Format("2006-01-02T15:04:05.000000000Z07:00") + " "
+	}
 
 	if f.noColor {
-		_, _ = fmt.Fprintf(f.out, "%s%s", prefix, line)
+		_, _ = fmt.Fprintf(f.out, "%s%s%s", ts, prefix, line)
 	} else {
 		color := f.colors[name]
-		_, _ = fmt.Fprintf(f.out, "\033[%sm%s\033[0m%s", color, prefix, line)
+		_, _ = fmt.Fprintf(f.out, "%s\033[%sm%s\033[0m%s", ts, color, prefix, line)
 	}
 }
 
@@ -205,7 +227,7 @@ func (f *logHandler) flush() {
 }
 
 // startStream begins streaming logs for an instance in a background goroutine.
-func (f *logHandler) startStream(ctx context.Context, c *client.Client, inst *client.Instance) {
+func (f *logHandler) startStream(ctx context.Context, c *client.Client, inst *client.Instance, tail int) {
 	name := inst.IncusName()
 	if _, running := f.cancels.Load(name); running {
 		return
@@ -217,7 +239,7 @@ func (f *logHandler) startStream(ctx context.Context, c *client.Client, inst *cl
 	f.cancels.Store(name, cancel)
 
 	go func() {
-		_ = instanceLog(logCtx, c, inst, f.write, true)
+		_ = instanceLog(logCtx, c, inst, f.write, true, tail)
 		f.cancels.Delete(name)
 	}()
 }
@@ -247,11 +269,13 @@ func (f *logHandler) stopStreams() {
 
 // projectInstances resolves the project's instance resources for the named
 // services (or all services when none are given), skipping the ones the client
-// cannot hand back.
-func projectInstances(ctx context.Context, c *client.Client, p *project.Project, services ...string) []*client.Instance {
+// cannot hand back. When index is non-negative, only the instance at that
+// replica index per service is returned.
+func projectInstances(ctx context.Context, c *client.Client, p *project.Project, index int, services ...string) []*client.Instance {
 	names := p.InstanceNames(ctx, c, services...)
 	instances := make([]*client.Instance, 0, len(names))
 
+	byService := map[string][]*client.Instance{}
 	for _, name := range names {
 		r, err := c.Resource(client.KindInstance, name, &client.InstanceConfig{})
 		if err != nil {
@@ -263,7 +287,16 @@ func projectInstances(ctx context.Context, c *client.Client, p *project.Project,
 			continue
 		}
 
-		instances = append(instances, inst)
+		svc := inst.ServiceName()
+		byService[svc] = append(byService[svc], inst)
+	}
+
+	for _, svcInstances := range byService {
+		if index >= 0 && index < len(svcInstances) {
+			instances = append(instances, svcInstances[index])
+		} else if index < 0 {
+			instances = append(instances, svcInstances...)
+		}
 	}
 
 	return instances
@@ -271,16 +304,19 @@ func projectInstances(ctx context.Context, c *client.Client, p *project.Project,
 
 // logsArgs holds the logs() options, mirroring the logs command's flags.
 type logsArgs struct {
-	Instances []*client.Instance
-	Follow    bool
-	Writer    io.Writer
+	Instances   []*client.Instance
+	Follow      bool
+	NoLogPrefix bool
+	Timestamps  bool
+	Tail        int
+	Writer      io.Writer
 }
 
 // logs streams or dumps the given instances' logs.
 func logs(ctx context.Context, c *client.Client, args logsArgs) error {
 	noColor := noColor(ctx)
 
-	formatter := newLogFormatter(args.Writer, noColor)
+	formatter := newLogFormatter(args.Writer, noColor, args.NoLogPrefix, args.Timestamps)
 
 	knownInstances := make(map[string]*client.Instance, len(args.Instances))
 	for _, inst := range args.Instances {
@@ -290,7 +326,7 @@ func logs(ctx context.Context, c *client.Client, args logsArgs) error {
 	if !args.Follow {
 		for _, inst := range args.Instances {
 			formatter.registerService(inst.Name())
-			_ = instanceLog(ctx, c, inst, formatter.write, false)
+			_ = instanceLog(ctx, c, inst, formatter.write, false, args.Tail)
 		}
 
 		formatter.flush()
@@ -336,7 +372,7 @@ func logs(ctx context.Context, c *client.Client, args logsArgs) error {
 
 			switch lifecycle.Action {
 			case incusApi.EventLifecycleInstanceStarted:
-				formatter.startStream(ctx, c, inst)
+				formatter.startStream(ctx, c, inst, args.Tail)
 			case incusApi.EventLifecycleInstanceStopped, incusApi.EventLifecycleInstanceDeleted, incusApi.EventLifecycleInstanceShutdown:
 				formatter.stopStream(lifecycle.Name)
 			}
@@ -344,7 +380,7 @@ func logs(ctx context.Context, c *client.Client, args logsArgs) error {
 	}()
 
 	for _, inst := range args.Instances {
-		formatter.startStream(ctx, c, inst)
+		formatter.startStream(ctx, c, inst, args.Tail)
 	}
 
 	select {
@@ -373,9 +409,40 @@ func newLogsCommand() *cli.Command {
 				Usage:   "Follow log output",
 				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_FOLLOW"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
+			&cli.IntFlag{
+				Name:    "index",
+				Usage:   "Index of the container if service has multiple replicas",
+				Value:   -1,
+				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_INDEX"),
+			},
+			&cli.BoolFlag{
+				Name:    "timestamps",
+				Aliases: []string{"t"},
+				Usage:   "Show timestamps",
+				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_TIMESTAMPS"),
+			},
+			&cli.BoolFlag{
+				Name:  "no-log-prefix",
+				Usage: "Don't print prefix in logs",
+			},
+			&cli.StringFlag{
+				Name:    "tail",
+				Aliases: []string{"n"},
+				Usage:   "Number of lines to show from the end of the logs",
+				Value:   "all",
+				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_TAIL"),
+			},
 		},
 		Before: readOnly,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			p, c, err := loadProject(ctx, cmd)
 			if err != nil {
 				return err
@@ -397,10 +464,22 @@ func newLogsCommand() *cli.Command {
 			}
 			defer func() { _ = c.Done() }()
 
+			tail := 0
+			if t := cmd.String("tail"); t != "all" {
+				n, err := strconv.Atoi(t)
+				if err != nil {
+					return fmt.Errorf("invalid --tail value %q: %w", t, err)
+				}
+				tail = n
+			}
+
 			return logs(ctx, c, logsArgs{
-				Instances: projectInstances(ctx, c, p, cmd.Args().Slice()...),
-				Follow:    cmd.Bool("follow"),
-				Writer:    cmd.Root().Writer,
+				Instances:   projectInstances(ctx, c, p, cmd.Int("index"), cmd.Args().Slice()...),
+				Follow:      cmd.Bool("follow"),
+				NoLogPrefix: cmd.Bool("no-log-prefix"),
+				Timestamps:  cmd.Bool("timestamps"),
+				Tail:        tail,
+				Writer:      cmd.Root().Writer,
 			})
 		},
 	}

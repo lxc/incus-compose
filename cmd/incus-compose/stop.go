@@ -170,8 +170,22 @@ func newStopCommand(name, usage string) *cli.Command {
 				Usage:   "Scale SERVICE to NUM instances (service=num)",
 				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:    "remove-orphans",
+				Usage:   "Remove containers for services not defined in the Compose file",
+				Sources: cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
+				Hidden:  !kill,
+			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(cmd.StringSlice("scale"))
 			if err != nil {
 				return err
@@ -210,7 +224,31 @@ func newStopCommand(name, usage string) *cli.Command {
 				args.Timeout = cmd.Duration("timeout")
 			}
 
-			return stop(ctx, p, c, args)
+			err = stop(ctx, p, c, args)
+			if err != nil {
+				return err
+			}
+
+			if cmd.Bool("remove-orphans") {
+				resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesNoPlacement())
+				if err != nil {
+					c.LogError("Getting project resources", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				orphans, err := findOrphanInstances(ctx, c, resources)
+				if err != nil {
+					c.LogWarn("Listing orphaned instances", "error", err)
+				} else if len(orphans) > 0 {
+					err = removeOrphanInstances(ctx, c, orphans, cmd.Root().Int("workers"), cmd.Duration("timeout"))
+					if err != nil {
+						c.LogError("Removing orphaned instances", "error", err)
+						return errLogged.Wrap(err)
+					}
+				}
+			}
+
+			return nil
 		},
 	}
 }

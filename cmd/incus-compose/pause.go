@@ -115,8 +115,16 @@ func newPauseCommand(action client.Action) *cli.Command {
 				Usage:   "Also " + name + " linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_" + strings.ToUpper(name) + "_WITH_DEPS"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			p, c, err := loadProject(ctx, cmd)
 			if err != nil {
 				return err

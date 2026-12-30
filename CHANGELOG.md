@@ -13,6 +13,16 @@ form.
 
 ## [v1.6.0] - Unreleased
 
+### Added
+
+- Docker Compose compatible flags: `restart --no-deps`, `version --format/-f`
+  and `--short`, `pull --quiet/-q`, `--no-color` on `up`, `down`, `start`,
+  `stop`, `kill`, `restart`, `pause`, `unpause`, `logs` and `run`,
+  `--remove-orphans` on `kill` and `run`, `--dry-run` on `top` and `events`,
+  `logs --index`, `--timestamps/-t`, `--no-log-prefix` and `--tail/-n`,
+  `ps --status` and `--filter`, `run --quiet-pull` and `--env-from-file`, and
+  `up --quiet-pull`, `--no-log-prefix` and `--timestamps`. (by @jochumdev)
+
 ### Changed
 
 - Rebuilding an image whose fingerprint matches no longer uploads it or
