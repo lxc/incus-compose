@@ -2,70 +2,70 @@
 
 ## build
 
-Build or rebuild service images for services that define `build:`.
+Build the images of services with a `build:` block. Services without one are
+skipped.
 
 ```
 incus-compose build [SERVICE...]
 ```
 
-| Option                | Description                                                                                                                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--no-cache`          | Disable the builder's layer cache, and skip the shared image cache the build would otherwise land in (see [Builds - Image Caching](../builds.md#image-caching))                                 |
-| `--pull`              | Pull policy for the images this build depends on: `always`, `missing`/`policy`, `never`. Base-image freshness is the builder's own concern, set `build.pull: true` in the compose file for that |
-| `--build-arg`         | Build-time variable `KEY=VALUE`, or `KEY` to take it from the environment (repeatable); wins over `build.args`                                                                                  |
-| `--with-dependencies` | Also build the services the given ones depend on                                                                                                                                                |
+| Option                | Description                                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--no-cache`          | Build without the builder's layer cache, and [bypass the shared image cache](../builds.md#image-caching)                                                              |
+| `--pull`              | Pull policy for the images the build depends on: `always`, `missing` or `policy` (default), `never`. For fresh base images set `build.pull: true` in the compose file |
+| `--builder`           | Preferred builder, a name or an absolute path                                                                                                                         |
+| `-q`, `--quiet`       | No builder output, unless the build fails                                                                                                                             |
+| `--build-arg`         | Set a build argument, `KEY=VALUE`, or `KEY` to take it from the environment (repeatable). Wins over `build.args`                                                      |
+| `--with-dependencies` | Build the services they depend on too                                                                                                                                 |
 
-`--memory`, `--provenance`, `--push`, `--sbom` and `--ssh` print a warning and
-are ignored. `--check` and `--print` print a warning and build nothing.
+`--memory`, `--provenance`, `--push`, `--sbom` and `--ssh` are ignored with a
+warning. `--check` and `--print` warn too, and build nothing.
 
-When service names are provided, only matching build-configured services are
-built. Services without `build:` are skipped. Built images are imported into the
-Incus project and used by `up`.
-
-See [Builds](../builds.md): for supported Compose build options and
-requirements.
+See [Builds](../builds.md) for the supported `build:` options.
 
 ## pull
 
-Pull service images.
+Pull the images of the services.
 
 ```
 incus-compose pull [SERVICE...]
 ```
 
-| Option                          | Description                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| `--ignore-buildable`            | Ignore images that can be built                                                |
-| `--ignore-build-failures`       | Pull what it can and ignores images with pull failures                         |
-| `--policy`                      | Pull policy: `always` (default), `missing`, `never`                            |
-| `--no-healthd`                  | Don't pull the healthd sidecar                                                 |
-| `--healthd-image`               | Healthd OCI image to use; {version} is replaced with the incus-compose version |
-| `--init`                        | Image the `run` helper comes from; {version} is replaced likewise              |
-| `--include-deps`, `--with-deps` | Also pull linked services                                                      |
+| Option                          | Description                              |
+| ------------------------------- | ---------------------------------------- |
+| `--policy`                      | `always` (default), `missing` or `never` |
+| `--ignore-buildable`            | Skip images that can be built            |
+| `--ignore-pull-failures`        | Pull what it can, ignore the rest        |
+| `--include-deps`, `--with-deps` | Pull for linked services too             |
+| `-q`, `--quiet`                 | No progress output                       |
 
-`pull` is the only command that needs a registry, and it fetches the ic-healthd
-and `run` helper images alongside the service images. That is what an
-[air-gapped or proxied install](../air-gapped.md) is built on.
+`pull` also fetches the images of ic-healthd, ic-dns and the `run` helper. After
+it, the server has everything for an [offline start](../air-gapped.md).
 
-`pull` leaves running instances alone; see [up](up-and-down.md#up) for when the
-next `up` recreates them.
+Running instances are left alone. The next `up`
+[recreates](up-and-down.md#when-an-instance-is-recreated) those whose image
+changed.
+
+## images
+
+List the images the services use, as far as the server has them.
+
+```
+incus-compose images [SERVICE...]
+```
+
+| Option          | Description                                                          |
+| --------------- | -------------------------------------------------------------------- |
+| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header |
+| `-q`, `--quiet` | Only fingerprints                                                    |
+
+For the images the compose file names, pulled or not, use
+[`config --images`](inspect.md#config).
 
 ## Environment variables
 
-Flags given on the command line win. See
-[Environment Variables](../environment-variables.md) for the resolution order
-and the flags that deliberately have none.
-
-| Command | Variable                                  | Flag                     | Description                       |
-| ------- | ----------------------------------------- | ------------------------ | --------------------------------- |
-| `build` | `INCUS_COMPOSE_BUILD_NO_CACHE`            | `--no-cache`             | Do not use a cache when building  |
-| `build` | `INCUS_COMPOSE_BUILD_PULL`                | `--pull`                 | Pull policy                       |
-| `build` | `INCUS_COMPOSE_BUILD_BUILDER`             | `--builder`              | Preferred builder binary or path  |
-| `build` | `INCUS_COMPOSE_BUILD_ARG`                 | `--build-arg`            | Build-time variables              |
-| `build` | `INCUS_COMPOSE_BUILD_WITH_DEPENDENCIES`   | `--with-dependencies`    | Also build dependencies           |
-| `pull`  | `INCUS_COMPOSE_PULL_IGNORE_BUILDABLE`     | `--ignore-buildable`     | Ignore images that can be built   |
-| `pull`  | `INCUS_COMPOSE_PULL_IGNORE_PULL_FAILURES` | `--ignore-pull-failures` | Pull what it can, ignore failures |
-| `pull`  | `INCUS_COMPOSE_PULL_INCLUDE_DEPS`         | `--include-deps`         | Also pull linked services         |
-| `pull`  | `INCUS_COMPOSE_PULL_POLICY`               | `--policy`               | Pull policy                       |
-| `pull`  | `INCUS_COMPOSE_NO_HEALTHD`                | `--no-healthd`           | Don't pull the healthd sidecar    |
-| `pull`  | `INCUS_COMPOSE_HEALTHD_IMAGE`             | `--healthd-image`        | Healthd OCI image                 |
+Every option can also be set with a variable, named
+`INCUS_COMPOSE_<COMMAND>_<FLAG>`. Only `build --build-arg` is different, it
+reads `INCUS_COMPOSE_BUILD_ARG`. See
+[Environment Variables](../environment-variables.md#cli-configuration) for the
+ones that several commands share.
