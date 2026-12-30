@@ -17,6 +17,9 @@ incus-compose up [SERVICE...]
 | `--build`               | Rebuild build-configured service images; skip upload and recreation when the fingerprint matches                                                                                           |
 | `--no-build`            | Do not build images; fail if a required built image is missing                                                                                                                             |
 | `--builder`             | Preferred builder, binary name or absolute path; empty for auto-detect                                                                                                                     |
+| `--quiet-pull`          | Pull without printing progress information                                                                                                                                                 |
+| `--quiet-build`         | Build without printing progress information                                                                                                                                                |
+| `-w`, `--watch`         | Start the [watcher](watch.md) after the normal startup                                                                                                                                     |
 | `--no-deps`             | Don't start linked services (depends_on)                                                                                                                                                   |
 | `--timeout`             | Stop/start timeout (default: 1m)                                                                                                                                                           |
 | `--dependency-timeout`  | Max time to wait for `service_healthy` depends_on (default: 5m; `0` = no limit)                                                                                                            |
@@ -38,7 +41,10 @@ incus-compose up [SERVICE...]
 Without `--detach`, `up` streams logs from all started services (equivalent to
 running `logs --follow` immediately after). Use `--detach` to return as soon as
 containers are started. `--no-start` implies it: there is nothing to stream logs
-from.
+from. `up --watch` instead starts the [watcher](watch.md) after startup; watch
+does not attach service logs, and stops the services on interrupt. It cannot be
+combined with `--detach` or `--no-build`; use [`watch`](watch.md) to leave the
+services running.
 
 For services with `build:`, `up` builds missing images by default. Use `--build`
 to force a rebuild or `--no-build` to require the image to already exist.
@@ -164,6 +170,9 @@ and the flags that deliberately have none.
 | `up`      | `INCUS_COMPOSE_UP_PULL`               | `--pull`                | Pull policy                                                     |
 | `up`      | `INCUS_COMPOSE_UP_BUILD`              | `--build`               | Build images before starting                                    |
 | `up`      | `INCUS_COMPOSE_UP_BUILDER`            | `--builder`             | Preferred builder binary or path                                |
+| `up`      | `INCUS_COMPOSE_UP_QUIET_PULL`         | `--quiet-pull`          | Pull without progress output                                    |
+| `up`      | `INCUS_COMPOSE_UP_QUIET_BUILD`        | `--quiet-build`         | Build without progress output                                   |
+| `up`      | `INCUS_COMPOSE_UP_WATCH`              | `--watch`, `-w`         | Watch for file changes after startup                            |
 | `up`      | `INCUS_COMPOSE_UP_NO_BUILD`           | `--no-build`            | Do not build images even if missing                             |
 | `up`      | `INCUS_COMPOSE_UP_NO_DEPS`            | `--no-deps`             | Don't start linked services                                     |
 | `up`      | `INCUS_COMPOSE_UP_DETACH`             | `--detach`, `-d`        | Run containers in the background                                |

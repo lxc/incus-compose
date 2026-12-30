@@ -19,6 +19,7 @@
 - `restart` - Restart policies (`no`, `always`, `on-failure`, `unless-stopped`)
 - `pre_start` - Init containers run before container start (see below)
 - `post_start` - Lifecycle hooks run after container start (see below)
+- `develop.watch` - File watch rules for `watch` and `up --watch` (see below)
 - `x-incus` extension - pass any Incus project, network and instance option
   directly (see [Extras](../extras.md#x-incus))
 - Top-level `x-incus-compose.healthd` - configure the ic-healthd sidecar's
@@ -516,3 +517,31 @@ services:
 | `environment` | map / list    | Environment variables                                    |
 
 _Since: v1.4.0_
+
+## Develop Watch
+
+`develop.watch` is honored by
+[`watch` and `up --watch`](../cli-reference/watch.md). All five actions are
+supported: `sync`, `sync+restart`, `sync+exec`, `restart` and `rebuild`, with
+`path`, `target`, `include`, `ignore`, `initial_sync` and the `exec` service
+hook. Rules apply to every replica.
+
+```yaml
+services:
+  web:
+    build: .
+    develop:
+      watch:
+        - path: ./src
+          action: sync
+          target: /app/src
+          ignore: ["node_modules/"]
+        - path: ./package.json
+          action: rebuild
+```
+
+Include and ignore patterns use `.dockerignore` syntax. The build's
+`.dockerignore`, `.git` directories and common editor temporary files are also
+excluded. `initial_sync` copies matching files when the watcher starts; it does
+not delete files or restart the service. No rules are invented for services
+without `develop.watch`.

@@ -4,6 +4,7 @@
 - [caddy](https://docs.incus-compose.org/examples/caddy) — Caddy as a reverse-proxy front door, split in two — a host-facing instance and an internal one, sharing one certificate store.
 - [gitea](https://docs.incus-compose.org/examples/gitea/) — Gitea, a lightweight self-hosted Git service, backed by Postgres.
 - [hugo](https://docs.incus-compose.org/examples/hugo/) — Hugo is one of the most popular open-source static site generators — fast builds, no runtime dependencies.
+- [hugo-serve](hugo-serve/) — `hugo server` on a seeded volume and without published ports: run `incus-compose watch`, edit `data/`, and the page reloads at `http://<instance IP>:1313/`.
 - [immich](https://docs.incus-compose.org/examples/immich/) — Immich, a self-hosted photo and video backup solution.
 - [kimai](https://docs.incus-compose.org/examples/kimai/) — Kimai, an open-source time-tracking application, backed by MariaDB.
 - [leafwiki](https://docs.incus-compose.org/examples/leafwiki/) — LeafWiki — a self-hosted wiki as a single Go binary, Markdown + SQLite on disk, no external database.

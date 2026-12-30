@@ -186,6 +186,29 @@ func (c *Client) Clone() *Client {
 	return clone
 }
 
+// Detach releases a clone's resources and removes it from the parent's event listener.
+func (c *Client) Detach(clone *Client) error {
+	c.clonesMu.Lock()
+	c.clones = slices.DeleteFunc(c.clones, func(candidate *Client) bool {
+		return candidate == clone
+	})
+	c.clonesMu.Unlock()
+
+	var doners []doner
+	clone.rangeResources(func(r Resource) {
+		d, ok := r.(doner)
+		if ok {
+			doners = append(doners, d)
+		}
+	})
+
+	var errs error
+	for _, d := range doners {
+		errs = errors.Join(errs, d.Done())
+	}
+	return errs
+}
+
 // FeaturesNetworks reports whether the project has features.networks enabled.
 func (c *Client) FeaturesNetworks() bool {
 	return c.projectConfig["features.networks"] == "true"

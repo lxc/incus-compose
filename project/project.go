@@ -619,6 +619,9 @@ type ResourcesOptions struct {
 
 	// noPlacement skips cluster placement and volume location scanning (e.g. down, pull).
 	noPlacement bool
+
+	// keepSurplus leaves existing replicas outside the desired count unmarked.
+	keepSurplus bool
 }
 
 // OneOff is the instance `run` builds from a service, in place of the ones the
@@ -657,6 +660,13 @@ type ResourcesOption func(o *ResourcesOptions)
 func ResourcesScale(scale map[string]int) ResourcesOption {
 	return func(o *ResourcesOptions) {
 		o.Scale = scale
+	}
+}
+
+// ResourcesKeepSurplus leaves existing replicas outside the desired count unmarked.
+func ResourcesKeepSurplus() ResourcesOption {
+	return func(o *ResourcesOptions) {
+		o.keepSurplus = true
 	}
 }
 
@@ -763,8 +773,8 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 
 		// Discover existing surplus instances for this service (including across
 		// non-contiguous gaps) and mark them for deletion (highest name first)
-		// during Ensure. A one-off is not one of the service's instances, so it
-		// reconciles nothing.
+		// during Ensure, unless the caller keeps them. A one-off is not one of
+		// the service's instances, so it reconciles nothing.
 		if options.oneOff == nil || options.oneOff.Service != service.Name {
 			var surplusNames []string
 			for _, inst := range existing {
@@ -798,7 +808,9 @@ func (p *Project) Resources(ctx context.Context, c *client.Client, opts ...Resou
 					continue
 				}
 
-				surplus.MarkDelete()
+				if !options.keepSurplus {
+					surplus.MarkDelete()
+				}
 				result[service.Name] = append(result[service.Name], surplus)
 			}
 		}

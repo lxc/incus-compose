@@ -13,6 +13,8 @@
 - `x-incus-compose.pool` - select the storage pool for a named volume (see
   [Extras](../extras.md#volume-pool))
 - `name:` - name the Incus volume instead of after the compose key (see below)
+- `x-incus-compose.sync` - like `seed`, but a mirror: everything else in the
+  volume is deleted (see [Volume sync](../extras.md#volume-sync))
 - `x-incus-compose.seed` - copy a bind mount's source into the instance (see
   [Extras](../extras.md#volume-seeding))
 - `x-incus-compose.remote` - allow a pass-through bind mount on a remote Incus

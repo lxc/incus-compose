@@ -84,6 +84,7 @@ follow that split.
 | Page                                   | Commands                                              |
 | -------------------------------------- | ----------------------------------------------------- |
 | [up and down](up-and-down.md)          | `up`, `down`                                          |
+| [Watch](watch.md)                      | `watch`, `up --watch`                                 |
 | [Lifecycle](lifecycle.md)              | `start`, `stop`, `kill`, `restart`, `pause`/`unpause` |
 | [Images](images.md)                    | `build`, `pull`                                       |
 | [Inspecting](inspect.md)               | `ls`, `ps`, `config`, `logs`, `top`, `events`, `port` |
@@ -111,6 +112,7 @@ is reachable through the `incus-compose incus` passthrough, which runs any
 | `docker compose`             | incus-compose                | Notes                                                          |
 | ---------------------------- | ---------------------------- | -------------------------------------------------------------- |
 | `up`                         | `up`                         |                                                                |
+| `watch`                      | `watch`, `up --watch`        | See [Watch](watch.md) for incus-compose file triggers.         |
 | `down`                       | `down`                       |                                                                |
 | `start` / `stop` / `restart` | `start` / `stop` / `restart` |                                                                |
 | `ls`                         | `ls`                         |                                                                |

@@ -13,6 +13,7 @@ require (
 	github.com/creativeprojects/go-selfupdate v1.7.2
 	github.com/distribution/reference v0.6.0
 	github.com/dominikbraun/graph v0.23.0
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/gosimple/slug v1.15.0
 	github.com/hashicorp/go-immutable-radix/v2 v2.1.0
@@ -24,6 +25,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/miekg/dns v1.1.74
+	github.com/moby/patternmatcher v0.6.0
 	github.com/olekukonko/tablewriter v1.1.5
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1

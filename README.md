@@ -62,9 +62,9 @@ what the platform brings over a classic OCI engine setup.
 ## Features
 
 **Drop-in.** All the commands you know - `up`, `down`, `start`, `stop`,
-`restart`, `pause`, `logs`, `exec`, `cp`, `top`, `ps`, `config`, `build` -
-parsing via compose-go with `.env` interpolation, profiles, `depends_on`,
-secrets, and configs. See the
+`restart`, `pause`, `logs`, `exec`, `cp`, `top`, `ps`, `config`, `build`,
+`watch` - parsing via compose-go with `.env` interpolation, profiles,
+`depends_on`, secrets, and configs. See the
 [CLI reference](https://incus-compose.org/compose/cli-reference) and the
 [compatibility matrix](https://incus-compose.org/compose/compose-compatibility).
 

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/units"
 	"github.com/lxc/incus/v7/shared/util"
+	"github.com/pkg/sftp"
 
 	"github.com/lxc/incus-compose/iclient"
 )
@@ -44,6 +46,9 @@ type StorageVolumeConfig struct {
 
 	// HostPath, when set, seeds the volume with the local directory contents on Start.
 	HostPath string
+
+	// Sync makes the volume a mirror of HostPath: Start also deletes what is not in it.
+	Sync bool
 
 	// Prefetch, when set, fills the volume on first creation with what
 	// ImageResource holds at that path. Needs ImageResource.
@@ -505,7 +510,7 @@ func (r *StorageVolume) create(ctx context.Context) error {
 }
 
 // pushContent walks HostPath and copies every file and directory into
-// the volume over SFTP.
+// the volume over SFTP. With Sync it first deletes everything else in there.
 func (r *StorageVolume) pushContent(ctx context.Context) error {
 	sftpConn, err := r.SFTP(ctx)
 	if err != nil {
@@ -532,10 +537,12 @@ func (r *StorageVolume) pushContent(ctx context.Context) error {
 	// The total is walked up front so the copy can report a percentage. Stat
 	// follows symlinks like the copy's Open does, so both measure the same bytes.
 	var total int64
+	host := map[string]bool{}
 	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		host[rel] = d.IsDir()
 		if d.IsDir() {
 			return nil
 		}
@@ -554,6 +561,13 @@ func (r *StorageVolume) pushContent(ctx context.Context) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	if r.Config.Sync {
+		err = deleteExtra(sftpConn, "", host)
+		if err != nil {
+			return err
+		}
 	}
 
 	progress := &seedProgress{volume: r, total: total}
@@ -603,6 +617,41 @@ func (r *StorageVolume) pushContent(ctx context.Context) error {
 
 		return nil
 	})
+}
+
+// deleteExtra deletes what dir holds in the volume and the host does not. host
+// has the wanted paths relative to the volume, true for a directory.
+func deleteExtra(sftpConn *sftp.Client, dir string, host map[string]bool) error {
+	entries, err := sftpConn.ReadDir(path.Join("/", dir))
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		rel := path.Join(dir, entry.Name())
+		// Belongs to the file system of a block-backed pool.
+		if rel == "lost+found" {
+			continue
+		}
+
+		isDir, wanted := host[rel]
+		if wanted && isDir == entry.IsDir() && (isDir || entry.Mode().IsRegular()) {
+			if isDir {
+				err = deleteExtra(sftpConn, rel, host)
+				if err != nil {
+					return err
+				}
+			}
+			continue
+		}
+
+		err = removeSFTPAll(sftpConn, path.Join("/", rel))
+		if err != nil {
+			return fmt.Errorf("deleting %s: %w", rel, err)
+		}
+	}
+
+	return nil
 }
 
 // seedProgress reports the seed copy's bytes against the total walked up

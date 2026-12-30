@@ -15,6 +15,14 @@ form.
 
 ### Added
 
+- New `watch` command and `up --watch/-w` support all `develop.watch` actions,
+  filters and replicas. File-backed configs, secrets and seeded files are
+  watched too: file changes restart and rehash consumers, while directory seed
+  volumes are ensured and restarted with backoff and without restarting the
+  consumer. `up --quiet-build` suppresses builder progress. (by @jochumdev)
+- Bind mounts accept `x-incus-compose.sync: true`, an alternative to `seed` that
+  makes the volume a mirror of the source directory: `up`, `start` and `watch`
+  also delete everything that is not in the source. (by @jochumdev)
 - `x-incus-compose.dns` accepts `x-incus` for sidecar instance config and
   `incus` for the Incus URL, matching `x-incus-compose.healthd`. On a cluster
   this lets `ic-dns` connect through a hostname that resolves to all members.

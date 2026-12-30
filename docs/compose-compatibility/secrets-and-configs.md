@@ -98,3 +98,11 @@ left untouched, which silently ignored the config or secret.
 would hide a secret or config written there before the instance starts. It skips
 that tmpfs when the image populates `/run`, which a pushed file does, so the
 default `/run/secrets/{name}` target survives.
+
+## Watching files
+
+[`watch` and `up --watch`](../cli-reference/watch.md) watch file-backed configs
+and secrets even without a `develop` section. A change restarts every consuming
+replica, pushes the new content through the normal start path, and updates the
+instance's config hash so a later `up` does not recreate it again. Inline and
+environment-backed values have no file to watch.

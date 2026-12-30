@@ -26,12 +26,13 @@ type stopArgs struct {
 	// Scale holds the invocation's --scale overrides, so the replicas it
 	// created are in scope and none of them is marked surplus for the ensure
 	// pass below to delete.
-	Scale    map[string]int
-	Workers  int
-	Debug    bool
-	Writer   io.Writer
-	Reverse  bool
-	Progress *progressRenderer
+	Scale       map[string]int
+	KeepSurplus bool
+	Workers     int
+	Debug       bool
+	Writer      io.Writer
+	Reverse     bool
+	Progress    *progressRenderer
 }
 
 // stop stops the project's running services.
@@ -57,7 +58,11 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 		return errLogged.Wrap(err)
 	}
 
-	resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesNoPlacement())
+	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale), project.ResourcesNoPlacement()}
+	if args.KeepSurplus {
+		resourceOpts = append(resourceOpts, project.ResourcesKeepSurplus())
+	}
+	resources, err := p.Resources(ctx, c, resourceOpts...)
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)
 		return errLogged.Wrap(err)

@@ -1,0 +1,16 @@
+services:
+  hugo:
+    image: ghcr.io/gohugoio/hugo:latest
+    container_name: hugo
+    command:
+      - server
+      - --source=/data
+      - --bind=0.0.0.0
+      - --noBuildLock
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        x-incus-compose:
+          sync: true
+    restart: unless-stopped

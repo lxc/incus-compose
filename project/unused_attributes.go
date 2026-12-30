@@ -124,6 +124,24 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "depends_on", "*", "condition"),
 	tree.NewPath("services", "*", "depends_on", "*", "required"),
 
+	// develop.watch: all trigger fields and service hook options are honored by
+	// the watch command.
+	tree.NewPath("services", "*", "develop"),
+	tree.NewPath("services", "*", "develop", "watch"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "path"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "action"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "target"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "include"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "ignore"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "initial_sync"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "command"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "user"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "privileged"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "working_dir"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "environment"),
+	tree.NewPath("services", "*", "develop", "watch", "[]", "exec", "environment", "*"),
+
 	// deploy: mode, replicas, placement, resources.limits (cpus, memory),
 	// restart_policy.condition, update_config (parallelism, delay,
 	// failure_action, order).

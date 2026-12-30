@@ -621,6 +621,7 @@ func dialManualFiles(serverURL, clientCertFile, clientKeyFile, serverFingerprint
 func newRootCommand() *cli.Command {
 	commands := []*cli.Command{
 		newUpCommand(),
+		newWatchCommand(),
 		newDownCommand(),
 		newRmCommand(),
 		newBuildCommand(),

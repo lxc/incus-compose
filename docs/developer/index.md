@@ -18,7 +18,8 @@ design is **resource-first**:
 incus-compose/
 ├── cmd/incus-compose/  # CLI entry point
 ├── client/             # Incus client with resources, stack, pool
-└── project/            # Compose-spec to Incus translation
+├── project/            # Compose-spec to Incus translation
+└── watcher/            # File changes, tagged with what they ask of which resource
 ```
 
 ### Package Responsibilities
@@ -43,6 +44,12 @@ incus-compose/
 - Translates compose services to Incus resources
 - Configures client resources based on compose definitions
 - Handles environment variables and dependencies
+- `Watch` tells the watcher which files the resources depend on
+
+**watcher/**
+
+- Watches files and reports batches of self-contained changes
+- Knows neither compose nor how a change is applied
 
 ### Package Dependencies
 
