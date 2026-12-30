@@ -106,6 +106,8 @@ volumes:
 		{args: []string{"ps", "--all", "--orphans"}},
 		{args: []string{"list"}},
 		{args: []string{"ls", "--all"}},
+		{args: []string{"images"}},
+		{args: []string{"volumes"}},
 		{args: []string{"logs"}},
 		{args: []string{"config"}},
 		{args: []string{"port", "--index", "2", "web", "80"}, wantErr: "No published port"},
@@ -138,7 +140,7 @@ func TestE2EReadCommandsCreateNoProject(t *testing.T) {
 	conn, err := gc.Connection()
 	require.NoError(t, err)
 
-	for _, args := range [][]string{{"ls"}, {"ps"}, {"list"}, {"logs"}, {"port", "web", "80"}, {"backup", "list"}} {
+	for _, args := range [][]string{{"ls"}, {"ps"}, {"list"}, {"images"}, {"volumes"}, {"logs"}, {"port", "web", "80"}, {"backup", "list"}} {
 		_, err := testlib.RunCompose(ctx, t, pn, "", nil, append([]string{"-f", compose, "--image-cache", cache}, args...)...)
 		if args[0] == "ls" {
 			require.NoError(t, err)
