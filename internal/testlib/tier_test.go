@@ -1,9 +1,13 @@
 package testlib_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lxc/incus-compose/internal/testlib"
 )
@@ -70,4 +74,36 @@ func TestSkipE2E(t *testing.T) {
 		t.Setenv(testlib.EnvE2E, "1")
 		assert.True(t, ran(t, testlib.SkipE2E))
 	})
+}
+
+func TestSkipNoSourceDateEpoch(t *testing.T) {
+	const supported, unsupported = "--source-date-epoch seconds", "--timestamp int"
+
+	for _, tt := range []struct {
+		name     string
+		builders map[string]string
+		env      string
+		builder  string
+		want     bool
+	}{
+		{name: "podman with the flag runs", builders: map[string]string{"podman": supported}, builder: "podman", want: true},
+		{name: "podman without the flag skips", builders: map[string]string{"podman": unsupported}, builder: "podman"},
+		{name: "a missing builder skips", builders: map[string]string{"docker": ""}, builder: "podman"},
+		{name: "docker needs no flag", builders: map[string]string{"docker": ""}, want: true},
+		{name: "buildah is picked before podman", builders: map[string]string{"buildah": unsupported, "podman": supported}},
+		{name: "the environment picks the builder", builders: map[string]string{"buildah": unsupported, "podman": supported}, env: "podman", want: true},
+		{name: "no builder skips"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, help := range tt.builders {
+				script := fmt.Sprintf("#!/bin/sh\necho '%s'\n", help)
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755))
+			}
+			t.Setenv("PATH", dir)
+			t.Setenv("INCUS_COMPOSE_UP_BUILDER", tt.env)
+
+			assert.Equal(t, tt.want, ran(t, func(t *testing.T) { testlib.SkipNoSourceDateEpoch(t, tt.builder) }))
+		})
+	}
 }

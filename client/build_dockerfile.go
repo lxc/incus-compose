@@ -115,7 +115,32 @@ func dockerBuilder(builder string) builderFunc {
 		if remote {
 			outputDest = ""
 		}
-		args := buildArgs(isEnginePodman, buildCfg, tmpTag, outputDest, epoch)
+
+		// Podman before 5.6.0 and Buildah before 1.41.0 reject the flag and
+		// ignore SOURCE_DATE_EPOCH, so their digest differs on every build.
+		epochArg := ""
+		if isEnginePodman {
+			help := exec.CommandContext(ctx, builder, "build", "--help") //nolint:gosec
+			out, err := help.Output()
+			switch {
+			case err != nil:
+				c.LogDebug("Probing for --source-date-epoch failed, building without it", "error", err)
+			case strings.Contains(string(out), "--source-date-epoch"):
+				epochArg = epoch
+			default:
+				c.LogDebug("The builder has no --source-date-epoch, the image will be uploaded again", "command", builder)
+			}
+		}
+
+		// The ID hashes the image config, which holds the layer digests. The
+		// inspect output names it differently per tool, the file does not.
+		iidFile := ""
+		if isEnginePodman {
+			iidFile = rootfsPath + ".iid"
+			defer func() { _ = os.Remove(iidFile) }()
+		}
+
+		args := buildArgs(isEnginePodman, buildCfg, tmpTag, outputDest, epochArg, iidFile)
 		c.LogDebug("Executing", "command", builder, "args", args)
 
 		cmd := exec.CommandContext(ctx, builder, args...) //nolint:gosec
@@ -186,19 +211,16 @@ func dockerBuilder(builder string) builderFunc {
 			return nil, fmt.Errorf("inspecting built image: %w", err)
 		}
 
-		fingerprintOf := func(inspected map[string]any) string {
-			for _, key := range []string{"Digest", "ImageID", "Id"} {
-				fingerprint, _ := inspected[key].(string)
-				if fingerprint != "" {
-					return fingerprint
-				}
-			}
-
-			return ""
-		}
-
 		var imgCfg map[string]any
 		var fingerprint string
+		if isEnginePodman {
+			iid, err := os.ReadFile(iidFile)
+			if err != nil {
+				_ = os.Remove(rootfsPath)
+				return nil, fmt.Errorf("reading the image ID: %w", err)
+			}
+			fingerprint = strings.TrimSpace(string(iid))
+		}
 		if isBuildah {
 			var inspected map[string]any
 			err = json.Unmarshal(out, &inspected)
@@ -206,7 +228,6 @@ func dockerBuilder(builder string) builderFunc {
 				_ = os.Remove(rootfsPath)
 				return nil, fmt.Errorf("parsing buildah inspect output: %w", err)
 			}
-			fingerprint = fingerprintOf(inspected)
 			ociv1, _ := inspected["OCIv1"].(map[string]any)
 			imgCfg, _ = ociv1["config"].(map[string]any)
 			if imgCfg == nil {
@@ -228,7 +249,9 @@ func dockerBuilder(builder string) builderFunc {
 				_ = os.Remove(rootfsPath)
 				return nil, fmt.Errorf("parsing %s inspect output: %w", builder, err)
 			}
-			fingerprint = fingerprintOf(inspected[0])
+			if !isPodman {
+				fingerprint, _ = inspected[0]["Id"].(string)
+			}
 			imgCfg, _ = inspected[0]["Config"].(map[string]any)
 			if imgCfg == nil {
 				imgCfg, _ = inspected[0]["config"].(map[string]any)
@@ -236,7 +259,7 @@ func dockerBuilder(builder string) builderFunc {
 		}
 		if fingerprint == "" {
 			_ = os.Remove(rootfsPath)
-			return nil, fmt.Errorf("builder %s returned no OCI fingerprint", builder)
+			return nil, fmt.Errorf("builder %s returned no image ID", builder)
 		}
 
 		config, configJSON, err := parseImageConfig(imgCfg, rootfsPath)
@@ -298,7 +321,7 @@ func buildConfigWithInlineDockerfile(cfg *BuildConfig) (*BuildConfig, func(), er
 	return &buildCfg, func() { _ = os.Remove(path) }, nil
 }
 
-func buildArgs(isPodman bool, cfg *BuildConfig, tmpTag, dest, epoch string) []string {
+func buildArgs(isPodman bool, cfg *BuildConfig, tmpTag, dest, epoch, iidFile string) []string {
 	args := []string{}
 	if !isPodman {
 		args = append(args, "buildx")
@@ -324,7 +347,12 @@ func buildArgs(isPodman bool, cfg *BuildConfig, tmpTag, dest, epoch string) []st
 	}
 	if isPodman {
 		args = append(args, "--format", "docker")
-		args = append(args, "--source-date-epoch", epoch, "--rewrite-timestamp")
+		if epoch != "" {
+			args = append(args, "--source-date-epoch", epoch, "--rewrite-timestamp")
+		}
+	}
+	if iidFile != "" {
+		args = append(args, "--iidfile", iidFile)
 	}
 	if dest != "" {
 		args = append(args, "--output", "type=tar,dest="+dest)
