@@ -2,6 +2,7 @@ package iclient
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -176,4 +177,42 @@ func (c *Connection) DeleteStoragePoolVolume(ctx context.Context, project string
 	_, _, err := c.do(ctx, project, http.MethodDelete, incusVolumesPath(pool, volType, name), query, nil, "")
 
 	return err
+}
+
+// CreateStoragePoolVolumeBackup has the server pack a custom volume into a
+// tarball it keeps, and follows the operation.
+func (c *Connection) CreateStoragePoolVolumeBackup(ctx context.Context, project string, pool string, name string, backup api.StorageVolumeBackupsPost) (<-chan api.Operation, error) {
+	return c.asyncOperation(ctx, project, http.MethodPost, incusVolumesPath(pool, "custom", name, "backups"), nil, backup, "")
+}
+
+// GetStoragePoolVolumeBackupFile downloads a volume backup's tarball, which the
+// caller closes, and returns its size, -1 when the server does not say.
+func (c *Connection) GetStoragePoolVolumeBackupFile(ctx context.Context, project string, pool string, name string, backup string) (io.ReadCloser, int64, error) {
+	resp, err := c.doRaw(ctx, project, http.MethodGet, incusVolumesPath(pool, "custom", name, "backups", backup, "export"), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return resp.Body, resp.ContentLength, nil
+}
+
+// DeleteStoragePoolVolumeBackup removes a volume backup and follows the operation.
+func (c *Connection) DeleteStoragePoolVolumeBackup(ctx context.Context, project string, pool string, name string, backup string) (<-chan api.Operation, error) {
+	return c.asyncOperation(ctx, project, http.MethodDelete, incusVolumesPath(pool, "custom", name, "backups", backup), nil, nil, "")
+}
+
+// CreateStoragePoolVolumeFromBackup uploads a volume backup's tarball as a new
+// custom volume called name, and follows the operation.
+func (c *Connection) CreateStoragePoolVolumeFromBackup(ctx context.Context, project string, pool string, name string, tarball io.Reader, args *CreateStoragePoolVolumeArgs) (<-chan api.Operation, error) {
+	var query url.Values
+
+	if args != nil && args.Target != "" {
+		query = url.Values{}
+		query.Set("target", args.Target)
+	}
+
+	header := http.Header{}
+	header.Set("X-Incus-name", name)
+
+	return c.asyncUpload(ctx, project, incusVolumesPath(pool, "custom"), query, tarball, "application/octet-stream", header)
 }
