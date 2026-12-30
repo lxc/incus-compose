@@ -6,7 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -21,6 +24,8 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 	var quiet bool
 	var check bool
 	var printOnly bool
+	var buildArg []string
+	var withDependencies bool
 
 	return &cli.Command{
 		Name:      "build",
@@ -57,6 +62,18 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 				Usage:       "Suppress the build output",
 				Destination: &quiet,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_QUIET"),
+			},
+			&cli.StringSliceFlag{
+				Name:        "build-arg",
+				Usage:       "Set build-time variables (KEY=VALUE, or KEY to take it from the environment). May be specified multiple times.",
+				Destination: &buildArg,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_ARG"),
+			},
+			&cli.BoolFlag{
+				Name:        "with-dependencies",
+				Usage:       "Also build the services the given ones depend on",
+				Destination: &withDependencies,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_WITH_DEPENDENCIES"),
 			},
 			&cli.BoolFlag{
 				Name:        "check",
@@ -110,6 +127,28 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 				return errLogged.Wrap(err)
 			}
 
+			if withDependencies {
+				// Grows while it is walked, so dependencies of dependencies are in.
+				for i := 0; i < len(services); i++ {
+					for dep := range p.Services[services[i]].DependsOn {
+						if !slices.Contains(services, dep) {
+							services = append(services, dep)
+						}
+					}
+				}
+			}
+
+			buildArgs := map[string]string{}
+			for _, arg := range buildArg {
+				key, value, ok := strings.Cut(arg, "=")
+				if !ok {
+					value, ok = os.LookupEnv(key)
+				}
+				if ok {
+					buildArgs[key] = value
+				}
+			}
+
 			stack := client.NewStack(c, client.StackSortDescending(), client.StackWorkers(g.Workers))
 
 			for service, resources := range allResources {
@@ -134,6 +173,11 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 					if noCache {
 						img.Config.Build.NoCache = noCache
 					}
+
+					if img.Config.Build.Args == nil {
+						img.Config.Build.Args = map[string]string{}
+					}
+					maps.Copy(img.Config.Build.Args, buildArgs)
 
 					stack.Add(img)
 				}

@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/urfave/cli/v3"
@@ -30,6 +33,12 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 	var hashOf string
 	var output string
 	var wanted []string
+	var showModels bool
+	var noConsistency bool
+	var noEnvResolution bool
+	var noInterpolate bool
+	var noNormalize bool
+	var noPathResolution bool
 
 	return &cli.Command{
 		Name:      "config",
@@ -116,12 +125,54 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 				Destination: &output,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_OUTPUT"),
 			},
+			&cli.BoolFlag{
+				Name:        "models",
+				Usage:       "Print the model names, one per line",
+				Destination: &showModels,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_MODELS"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-consistency",
+				Usage:       "Don't check model consistency",
+				Destination: &noConsistency,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_NO_CONSISTENCY"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-env-resolution",
+				Usage:       "Don't resolve service env files",
+				Destination: &noEnvResolution,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_NO_ENV_RESOLUTION"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-interpolate",
+				Usage:       "Don't interpolate environment variables",
+				Destination: &noInterpolate,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_NO_INTERPOLATE"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-normalize",
+				Usage:       "Don't normalize the compose model",
+				Destination: &noNormalize,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_NO_NORMALIZE"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-path-resolution",
+				Usage:       "Don't resolve file paths",
+				Destination: &noPathResolution,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_NO_PATH_RESOLUTION"),
+			},
 			unsupportedBoolFlag("lock-image-digests"),
 			unsupportedBoolFlag("resolve-image-digests"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			loadOpts := buildLoadOptions(ctx, g)
-			p, err := project.New().Load(ctx, buildLoadOptions(ctx, g)...)
+			loadOpts = append(loadOpts, project.LoadComposeOptions(func(o *loader.Options) {
+				o.SkipConsistencyCheck = o.SkipConsistencyCheck || noConsistency
+				o.SkipResolveEnvironment = o.SkipResolveEnvironment || noEnvResolution
+				o.SkipNormalization = o.SkipNormalization || noNormalize
+				o.ResolvePaths = o.ResolvePaths && !noPathResolution
+			}))
+			p, err := project.New().Load(ctx, loadOpts...)
 			if err != nil {
 				return err
 			}
@@ -203,6 +254,13 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 				}
 				sort.Strings(names)
 				for _, name := range names {
+					_, _ = fmt.Fprintln(writer, name)
+				}
+				return nil
+			}
+
+			if showModels {
+				for _, name := range slices.Sorted(maps.Keys(p.Models)) {
 					_, _ = fmt.Fprintln(writer, name)
 				}
 				return nil
@@ -291,13 +349,29 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 			// Filter project by specific services if requested
 			p.Services = services
 
+			var out any = p
+			if noInterpolate {
+				// The typed project cannot hold a variable where a number belongs.
+				model, err := project.LoadModel(ctx, loadOpts...)
+				if err != nil {
+					return fmt.Errorf("failed to load the model: %w", err)
+				}
+
+				modelServices, _ := model["services"].(map[string]any)
+				maps.DeleteFunc(modelServices, func(name string, _ any) bool {
+					_, ok := services[name]
+					return !ok
+				})
+				out = model
+			}
+
 			// Output full config in requested format
 			switch format {
 			case "json":
 				// Render via YAML: compose-go tags every Extensions field
 				// json:"-", so marshaling the project directly drops all
 				// x-incus/x-incus-compose blocks from the JSON output.
-				yamlBytes, err := yaml.Marshal(p)
+				yamlBytes, err := yaml.Marshal(out)
 				if err != nil {
 					return err
 				}
@@ -329,7 +403,7 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 				var buf bytes.Buffer
 				encoder := yaml.NewEncoder(&buf)
 				encoder.SetIndent(2)
-				err := encoder.Encode(p)
+				err := encoder.Encode(out)
 				if err := encoder.Close(); err != nil {
 					return err
 				}

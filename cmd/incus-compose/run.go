@@ -47,6 +47,7 @@ type runArgs struct {
 	NoDeps        bool
 	Detach        bool
 	NoTTY         bool
+	Interactive   bool
 	Quiet         bool
 	QuietPull     bool
 	RemoveOrphans bool
@@ -393,7 +394,9 @@ func execOneOff(ctx context.Context, c *client.Client, instance *client.Instance
 	iArgs = append(iArgs, command...)
 
 	execCmd := exec.CommandContext(ctx, execPath, iArgs...) //nolint:gosec
-	execCmd.Stdin = os.Stdin
+	if args.Interactive {
+		execCmd.Stdin = os.Stdin
+	}
 	execCmd.Stdout = args.Writer
 	execCmd.Stderr = os.Stderr
 	execCmd.Env = append(os.Environ(), "INCUS_PROJECT="+c.IncusProject())
@@ -621,6 +624,14 @@ func newRunCommand(g *globalFlags) *cli.Command {
 				Name:        "no-color",
 				Usage:       "Produce monochrome output",
 				Destination: &noColorFlag,
+			},
+			&cli.BoolFlag{
+				Name:        "interactive",
+				Aliases:     []string{"i"},
+				Usage:       "Keep STDIN open",
+				Value:       true,
+				Destination: &args.Interactive,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_INTERACTIVE"),
 			},
 			ignoredBoolFlag("no-recreate", "Accepted for docker compose compatibility, run never recreates"),
 			unsupportedStringSliceFlag("cap-add"),

@@ -844,6 +844,16 @@ func newRootCommand() *cli.Command {
 				Value:       4,
 				Destination: &g.Workers,
 			},
+			&cli.IntFlag{
+				Name:  "parallel",
+				Usage: `Docker compose name for --workers; -1 keeps the --workers value`,
+				Action: func(_ context.Context, _ *cli.Command, v int) error {
+					if v > 0 {
+						g.Workers = v
+					}
+					return nil
+				},
+			},
 			unsupportedBoolFlag("all-resources"),
 			unsupportedBoolFlag("compatibility"),
 			&cli.BoolFlag{
