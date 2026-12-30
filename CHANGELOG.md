@@ -11,6 +11,18 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [v1.6.0] - Unreleased
+
+### Changed
+
+- Rebuilding an image whose fingerprint matches no longer uploads it or
+  recreates its instances. Standard Docker, Podman, and Buildah builds compare
+  the builder's OCI digest, using the configured epoch or the newest build-input
+  file mtime, with timestamp rewriting for Podman and Buildah. Custom builds
+  compare an artifact hash. An upload replaces the image, and `up --build`
+  recreates the services using it. Images built by older versions upload once to
+  record the new fingerprint. (by @jochumdev)
+
 ## [v1.5.3] - 2026-12-31
 
 ### Added

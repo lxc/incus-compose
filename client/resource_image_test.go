@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1078,6 +1081,225 @@ func TestImageBuild_ForceIgnoresStoreHit(t *testing.T) {
 	err = RunAction(ctx, b, ActionEnsure, OptionCreate(), OptionBuild(BuildInfo{Mode: BuildForce}))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "building container image")
+}
+
+func TestImageBuild_UploadHash(t *testing.T) {
+	skipLocal(t)
+
+	for _, tt := range []struct {
+		name   string
+		cached bool
+	}{
+		{name: "cache", cached: true},
+		{name: "project", cached: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			dir := t.TempDir()
+
+			writeRootfs := func(content string) {
+				t.Helper()
+				path := writeRootfsTar(t, map[string]string{"etc/motd": content})
+				blob, err := os.ReadFile(path)
+				require.NoError(t, err)
+				err = os.WriteFile(filepath.Join(dir, "rootfs.tar"), blob, 0o644)
+				require.NoError(t, err)
+			}
+			writeConfig := func(cmd string) {
+				t.Helper()
+				blob := []byte(`{"Cmd":["` + cmd + `"],"Env":["TEST=value"]}`)
+				err := os.WriteFile(filepath.Join(dir, "config.json"), blob, 0o644)
+				require.NoError(t, err)
+			}
+
+			writeRootfs("one\n")
+			writeConfig("sh")
+
+			builder := filepath.Join(dir, "builder.sh")
+			script := `#!/bin/sh
+set -eu
+out=$(mktemp -d)
+cp rootfs.tar "$out/rootfs.tar"
+cp config.json "$out/config.json"
+printf '{"rootfs":"%s/rootfs.tar","config":"%s/config.json"}\n' "$out" "$out"
+`
+			err := os.WriteFile(builder, []byte(script), 0o755)
+			require.NoError(t, err)
+
+			c := newRandomTestClient(t, "image-build-hash-")
+			name := "localhost/ic-build-hash-" + strings.ToLower(shared.RandString(8)) + ":latest"
+			r, err := c.Resource(KindImage, name, &ImageConfig{Build: &BuildConfig{
+				Context:       dir,
+				CustomBuilder: builder,
+				NoCache:       !tt.cached,
+			}})
+			require.NoError(t, err)
+			img := r.(*Image)
+
+			ensure := func() string {
+				t.Helper()
+				err := RunAction(ctx, img, ActionEnsure, OptionCreate(), OptionBuild(BuildInfo{Mode: BuildForce}))
+				require.NoError(t, err)
+				require.NotNil(t, img.State().IncusAlias)
+
+				return img.State().IncusAlias.Target
+			}
+			clearHash := func(conn *iclient.Connection, project, aliasName string) {
+				t.Helper()
+				alias, _, err := conn.GetImageAlias(ctx, project, aliasName, nil)
+				require.NoError(t, err)
+				stored, eTag, err := conn.GetImage(ctx, project, alias.Target, nil)
+				require.NoError(t, err)
+				delete(stored.Properties, buildHashKey)
+				err = conn.UpdateImage(ctx, project, alias.Target, incusApi.ImagePut{
+					AutoUpdate: stored.AutoUpdate,
+					Properties: stored.Properties,
+					Public:     stored.Public,
+					ExpiresAt:  stored.ExpiresAt,
+					Profiles:   stored.Profiles,
+				}, eTag)
+				require.NoError(t, err)
+			}
+
+			first := ensure()
+			require.True(t, img.Created())
+
+			conn, err := c.Connection()
+			require.NoError(t, err)
+			alias, _, err := conn.GetImageAlias(ctx, c.incusProject, img.incusName, nil)
+			require.NoError(t, err)
+			stored, _, err := conn.GetImage(ctx, c.incusProject, alias.Target, nil)
+			require.NoError(t, err)
+			require.NotEmpty(t, stored.Properties[buildHashKey])
+
+			second := ensure()
+			require.False(t, img.Created())
+			require.Equal(t, first, second)
+
+			clearHash(conn, c.incusProject, img.incusName)
+			if tt.cached {
+				clearHash(img.cache.incus, img.cache.incusProject, img.cacheAlias())
+			}
+
+			third := ensure()
+			require.True(t, img.Created())
+
+			fourth := ensure()
+			require.False(t, img.Created())
+			require.Equal(t, third, fourth)
+
+			writeConfig("echo")
+			fifth := ensure()
+			require.True(t, img.Created())
+			require.NotEqual(t, fourth, fifth)
+
+			writeRootfs("two\n")
+			sixth := ensure()
+			require.True(t, img.Created())
+			require.NotEqual(t, fifth, sixth)
+
+			seventh := ensure()
+			require.False(t, img.Created())
+			require.Equal(t, sixth, seventh)
+		})
+	}
+}
+
+func TestImageBuild_OCIFingerprint(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+
+	writeRootfs := func(content string) {
+		t.Helper()
+		path := writeRootfsTar(t, map[string]string{"etc/motd": content})
+		blob, err := os.ReadFile(path)
+		require.NoError(t, err)
+		err = os.WriteFile(filepath.Join(dir, "rootfs.tar"), blob, 0o644)
+		require.NoError(t, err)
+	}
+	writeFingerprint := func(fingerprint string) {
+		t.Helper()
+		err := os.WriteFile(filepath.Join(dir, "fingerprint"), []byte(fingerprint), 0o644)
+		require.NoError(t, err)
+	}
+
+	writeRootfs("one\n")
+	writeFingerprint("sha256:one")
+
+	builder := filepath.Join(dir, "podman")
+	script := fmt.Sprintf(`#!/bin/sh
+set -eu
+case "$1" in
+info) echo false ;;
+build)
+  dest=
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--output" ]; then
+      shift
+      dest=${1#type=tar,dest=}
+    fi
+    shift
+  done
+  if [ -n "$dest" ]; then
+    cp %q "$dest"
+  fi
+  ;;
+inspect)
+  fingerprint=$(cat %q)
+  printf '[{"Digest":"%%s","Config":{"Cmd":["sh"]}}]\n' "$fingerprint"
+  ;;
+esac
+`, filepath.Join(dir, "rootfs.tar"), filepath.Join(dir, "fingerprint"))
+	err := os.WriteFile(builder, []byte(script), 0o755)
+	require.NoError(t, err)
+
+	c := newRandomTestClient(t, "image-build-oci-")
+	name := "localhost/ic-build-oci-" + strings.ToLower(shared.RandString(8)) + ":latest"
+	r, err := c.Resource(KindImage, name, &ImageConfig{Build: &BuildConfig{Context: dir, NoCache: true}})
+	require.NoError(t, err)
+	img := r.(*Image)
+
+	ensure := func() string {
+		t.Helper()
+		err := RunAction(ctx, img, ActionEnsure, OptionCreate(), OptionBuild(BuildInfo{Mode: BuildForce, PreferredBuilder: builder}))
+		require.NoError(t, err)
+		require.NotNil(t, img.State().IncusAlias)
+
+		return img.State().IncusAlias.Target
+	}
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	storedHash := func() string {
+		t.Helper()
+		alias, _, err := conn.GetImageAlias(ctx, c.incusProject, img.incusName, nil)
+		require.NoError(t, err)
+		stored, _, err := conn.GetImage(ctx, c.incusProject, alias.Target, nil)
+		require.NoError(t, err)
+
+		return stored.Properties[buildHashKey]
+	}
+
+	first := ensure()
+	require.True(t, img.Created())
+	require.Equal(t, "sha256:one", storedHash())
+
+	writeRootfs("two\n")
+	second := ensure()
+	require.False(t, img.Created())
+	require.Equal(t, first, second)
+
+	writeFingerprint("sha256:two")
+	third := ensure()
+	require.True(t, img.Created())
+	require.Equal(t, "sha256:two", storedHash())
+
+	fourth := ensure()
+	require.False(t, img.Created())
+	require.Equal(t, third, fourth)
 }
 
 func TestImageNoCache(t *testing.T) {

@@ -297,7 +297,7 @@ func newUpCommand() *cli.Command {
 			}
 
 			// The ensure below carries no pull mode, so this is where --pull
-			// lands. Built images stay with builtServices, healthd with healthdUp.
+			// lands. Built images stay with the ensure below, healthd with healthdUp.
 			err = pull(ctx, p, pullC, pullArgs{
 				Services:        cmd.Args().Slice(),
 				WithDeps:        !cmd.Bool("no-deps"),
@@ -313,14 +313,7 @@ func newUpCommand() *cli.Command {
 				return err
 			}
 
-			// A rebuilt image only reaches an instance created from it again.
 			downServices, downNoDeps := cmd.Args().Slice(), cmd.Bool("no-deps")
-			if !recreate && buildMode == client.BuildForce {
-				downServices = builtServices(p, args)
-				downNoDeps = true
-				recreate = len(downServices) > 0
-				c.LogDebug("Recreating built services", "services", downServices)
-			}
 
 			if recreate {
 				err = down(ctx, p, rc, downArgs{
@@ -530,24 +523,33 @@ func newUpCommand() *cli.Command {
 			// torn down and made from the new one, as are the ones created from
 			// an older service config. Not gated on the pull policy: compose's
 			// `up` recreates a container whose image changed, whatever changed
-			// it, `pull` included (#271). An instance with an image override in
-			// force is the exception: something outside the compose file moved
-			// it to another image on purpose.
-			stale := staleInstances(myResources)
+			// it, `pull` included (#271). An image override is preserved unless
+			// a forced build actually reuploaded its service image.
+			stale, dropOverrides := staleInstances(myResources, buildInfo.Mode == client.BuildForce)
 			if len(stale) > 0 {
+				recreateOptions := append([]client.Option{}, startOptions...)
+				if buildInfo.Mode == client.BuildForce {
+					// The first ensure already built the image; do not build it again here.
+					recreateOptions = append(recreateOptions, client.OptionBuild(client.BuildInfo{
+						Mode:             client.BuildAuto,
+						PreferredBuilder: buildInfo.PreferredBuilder,
+					}))
+				}
+
 				c.LogDebug("Recreating outdated instances", "instances", stale)
 
 				myResources, stack, err = recreateStaleInstances(ctx, p, c, recreateStaleArgs{
-					Stale:        stale,
-					Scale:        scale,
-					FilterArgs:   args,
-					Order:        order,
-					Workers:      cmd.Root().Int("workers"),
-					Timeout:      cmd.Duration("timeout"),
-					StartUpdated: !cmd.Bool("no-start"),
-					StartOptions: startOptions,
-					BackfillDNS:  len(dnsConfigs) > 0,
-					Pull:         pullMode,
+					Stale:         stale,
+					DropOverrides: dropOverrides,
+					Scale:         scale,
+					FilterArgs:    args,
+					Order:         order,
+					Workers:       cmd.Root().Int("workers"),
+					Timeout:       cmd.Duration("timeout"),
+					StartUpdated:  !cmd.Bool("no-start"),
+					StartOptions:  recreateOptions,
+					BackfillDNS:   len(dnsConfigs) > 0,
+					Pull:          pullMode,
 				})
 				if err != nil {
 					return err
@@ -624,40 +626,12 @@ func newUpCommand() *cli.Command {
 	}
 }
 
-// builtServices returns the in-scope services whose image comes from a build
-// config, sorted. A service that only consumes such an image is in there too.
-func builtServices(p *project.Project, args filterResourcesArgs) []string {
-	// filterResources selects by service name; the resources are just payload.
-	scope := map[string][]client.Resource{}
-	for name := range p.Services {
-		scope[name] = nil
-	}
-
-	images := map[string]bool{}
-	for _, s := range p.Services {
-		if s.Build != nil && s.Image != "" {
-			images[s.Image] = true
-		}
-	}
-
-	services := []string{}
-	for name := range filterResources(p, scope, args) {
-		s := p.Services[name]
-		if s.Build != nil || images[s.Image] {
-			services = append(services, name)
-		}
-	}
-	slices.Sort(services)
-
-	return services
-}
-
 // staleInstances returns the ensured instances created from an older service
-// config or from an image other than the one their service's image now resolves
-// to in the project, unless an image override is in force, sorted by Incus
-// name.
-func staleInstances(resources map[string][]client.Resource) []client.Resource {
+// config or image, and the overrides a forced build reupload drops, sorted by
+// Incus name.
+func staleInstances(resources map[string][]client.Resource, buildForce bool) ([]client.Resource, map[string]bool) {
 	stale := []client.Resource{}
+	dropOverrides := map[string]bool{}
 
 	for _, res := range resources {
 		var image *client.Image
@@ -689,8 +663,12 @@ func staleInstances(resources map[string][]client.Resource) []client.Resource {
 			// said so, is not undone: #271 is about a change to the image the
 			// compose file names, and this instance deliberately runs another.
 			overridden := client.ImageOverridden(info.Config, image.IncusName())
-			if instance.ConfigChanged() || (!overridden && imageChanged(info.Config["volatile.base_image"], image.State().IncusAlias)) {
+			uploaded := buildForce && image.Created()
+			if instance.ConfigChanged() || uploaded || (!overridden && imageChanged(info.Config["volatile.base_image"], image.State().IncusAlias)) {
 				stale = append(stale, instance)
+			}
+			if uploaded && overridden {
+				dropOverrides[instance.IncusName()] = true
 			}
 		}
 	}
@@ -699,7 +677,7 @@ func staleInstances(resources map[string][]client.Resource) []client.Resource {
 		return strings.Compare(a.IncusName(), b.IncusName())
 	})
 
-	return stale
+	return stale, dropOverrides
 }
 
 // imageChanged reports whether the project alias differs from the image the
@@ -729,16 +707,17 @@ func parseScale(values []string) (map[string]int, error) {
 }
 
 type recreateStaleArgs struct {
-	Stale        []client.Resource
-	Scale        map[string]int
-	FilterArgs   filterResourcesArgs
-	Order        []string
-	Workers      int
-	Timeout      time.Duration
-	StartUpdated bool
-	StartOptions []client.Option
-	BackfillDNS  bool
-	Pull         client.PullMode
+	Stale         []client.Resource
+	DropOverrides map[string]bool
+	Scale         map[string]int
+	FilterArgs    filterResourcesArgs
+	Order         []string
+	Workers       int
+	Timeout       time.Duration
+	StartUpdated  bool
+	StartOptions  []client.Option
+	BackfillDNS   bool
+	Pull          client.PullMode
 }
 
 type staleBatch struct {
@@ -851,10 +830,18 @@ func recreateStaleInstances(ctx context.Context, p *project.Project, c *client.C
 			batchNames[r.IncusName()] = true
 		}
 
-		// Read before the delete, which takes the overrides with the instances,
-		// and ensured before it, so an override image that cannot be had fails
-		// the batch while its instances still run.
-		overrides, err := ensureImageOverrides(ctx, c, batch.instances, args.Pull)
+		// A forced build that reuploaded the service image drops its overrides.
+		// Read the rest before the delete, which takes them with the instances,
+		// and ensure them before it, so a missing override image fails the batch
+		// while its instances still run.
+		keepOverrides := make([]client.Resource, 0, len(batch.instances))
+		for _, r := range batch.instances {
+			if !args.DropOverrides[r.IncusName()] {
+				keepOverrides = append(keepOverrides, r)
+			}
+		}
+
+		overrides, err := ensureImageOverrides(ctx, c, keepOverrides, args.Pull)
 		if err != nil {
 			if batch.failureAction == "continue" {
 				c.LogWarn("Rolling update failed ensuring image overrides, continuing", "service", batch.service, "error", err)
