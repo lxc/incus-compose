@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/signal"
@@ -172,483 +173,567 @@ func newUpCommand() *cli.Command {
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if cmd.Bool("no-color") {
-				ctx = context.WithValue(ctx, noColorKey{}, true)
-			}
-
 			scale, err := parseScale(cmd.StringSlice("scale"))
 			if err != nil {
 				return err
 			}
 
-			noColor := noColor(ctx)
+			args := newUpArgs(ctx, cmd)
+			args.Scale = scale
 
-			globalClient, err := clientFromContext(ctx)
-			if err != nil {
-				return err
-			}
-			if err := globalClient.Connect(); err != nil {
-				return err
-			}
-
-			p, err := project.New().Load(ctx, buildLoadOptions(ctx, cmd)...)
-			if err != nil {
-				globalClient.LogError("Loading the project", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			for _, s := range slices.Concat(cmd.Args().Slice(), slices.Sorted(maps.Keys(scale))) {
-				_, ok := p.Services[s]
-				if !ok {
-					err := client.ErrNotFound.WithKindName(client.KindInstance, s)
-					globalClient.LogError("Service not found", "service", s)
-					return errLogged.Wrap(err)
-				}
-			}
-
-			if cmd.Bool("external-healthd") {
-				p.ClientConfig.Healthd.External = true
-			}
-			// Before anything reads it: a --recreate runs down first, which
-			// removes the DNS wiring unless DNS is off.
-			if !cmd.Bool("no-dns") && !p.ClientConfig.DNS.Disabled && globalClient.Restricted() {
-				globalClient.LogWarn(restrictedDNSWarning)
-				p.ClientConfig.DNS.Disabled = true
-			}
-			if cmd.Bool("allow-local-storage") {
-				p.ClientConfig.AllowLocalStorage = true
-			}
-
-			c, err := globalClient.EnsureProject(
-				p.Name,
-				client.EnsureProjectWithCreate(),
-				client.EnsureProjectWithConfig(p.ClientConfig.XIncus),
-				client.EnsureProjectWithNetworkDriver(p.ClientConfig.Network.Driver),
-			)
-			if err != nil {
-				globalClient.LogError("Getting the incus project", "error", err)
-				return errLogged.Wrap(err)
-			}
-			defer c.WarnError(c.Done, "Failure during Client.Done()")
-
-			// Persist the resolved pool so down finds volumes without --storage-pool.
-			err = globalClient.UpdateProjectConfig(p.Name, map[string]string{
-				storagePoolKey: c.Config().DefaultStoragePool,
-			})
-			if err != nil {
-				globalClient.LogWarn("Persisting the storage pool", "error", err)
-			}
-
-			err = c.Open()
-			if err != nil {
-				globalClient.LogError("Opening the project client", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			c.LogDebug("Running on network type", "type", c.NetworkType())
-
-			// The recreate client has own errors it ignores and it registers
-			// its own hooks (DNSWatcher).
-			rc := c.Clone()
-
-			// Cloned here, before progress and the DNS watcher attach to c:
-			// Clone copies hooks, and pull attaches the progress renderer
-			// itself, so cloning later would report every pull action twice.
-			// Its resource cache stays separate, so the instances pull builds
-			// before DNS defaults are set do not shadow the ensure's.
-			pullC := c.Clone()
-
-			// We start all resources, just ignore that warning but let progress know them (so add before - LIFO - progress runs before).
-			c.IgnoreError(client.ActionStart, client.ErrRunning)
-			c.IgnoreError(client.ActionStop, client.ErrNotRunning)
-
-			// Register the DNS Watcher after the progress renderer so progress waits for the dns changes.
-			err = c.RegisterDNSWatcher()
-			if err != nil {
-				globalClient.LogError("Registering the DNS watcher", "project", p.Name, "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			usesHealthd := !cmd.Bool("no-healthd")
-			if usesHealthd && !healthdInUseByProject(globalClient, p) {
-				usesHealthd = false
-			}
-
-			buildMode := client.BuildAuto
-			if cmd.Bool("build") {
-				buildMode = client.BuildForce
-			} else if cmd.Bool("no-build") {
-				buildMode = client.BuildNever
-			}
-			buildInfo := client.BuildInfo{
-				Mode:             buildMode,
-				PreferredBuilder: cmd.String("builder"),
-			}
-
-			runOptions := []client.Option{client.OptionTimeout(cmd.Duration("timeout"))}
-			if !p.ClientConfig.Healthd.External && !usesHealthd {
-				runOptions = append(runOptions, client.OptionNoHealthd())
-			}
-
-			if p.ClientConfig.Healthd.External {
-				runOptions = append(runOptions, client.OptionExternalHealthd())
-			}
-
-			recreate := cmd.Bool("recreate")
-
-			args := filterResourcesArgs{
-				OnlyServices:     cmd.Args().Slice(),
-				WithDependencies: !cmd.Bool("no-deps"),
-				Reverse:          recreate,
-			}
-
-			// "missing" and the legacy "policy" are the default, as is anything unknown.
-			pullMode := client.PullMissing
-			switch cmd.String("pull") {
-			case "always":
-				pullMode = client.PullAlways
-			case "never":
-				pullMode = client.PullNever
-			}
-
-			var progress *progressRenderer
-			if !cmd.Root().Bool("debug") {
-				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor, "up")
-				progress.Start(ctx, c)
-				defer progress.Stop(c)
-			}
-
-			// The ensure below carries no pull mode, so this is where --pull
-			// lands. Built images stay with the ensure below, healthd with healthdUp.
-			err = pull(ctx, p, pullC, pullArgs{
-				Services:        cmd.Args().Slice(),
-				WithDeps:        !cmd.Bool("no-deps"),
-				IgnoreBuildable: true,
-				Quiet:           cmd.Bool("quiet-pull"),
-				Pull:            pullMode,
-				Scale:           scale,
-				Workers:         cmd.Root().Int("workers"),
-				Debug:           cmd.Root().Bool("debug"),
-				Writer:          cmd.Root().ErrWriter,
-				Progress:        progress,
-			})
-			if err != nil {
-				return err
-			}
-
-			downServices, downNoDeps := cmd.Args().Slice(), cmd.Bool("no-deps")
-
-			if recreate {
-				err = down(ctx, p, rc, downArgs{
-					Project:       cmd.Bool("project"),
-					Volumes:       false,
-					Images:        false,
-					Timeout:       cmd.Duration("timeout"),
-					NoDeps:        downNoDeps,
-					NoNetworks:    len(downServices) != 0,
-					Services:      downServices,
-					Workers:       cmd.Root().Int("workers"),
-					Debug:         cmd.Root().Bool("debug"),
-					Scale:         scale,
-					Writer:        cmd.Root().ErrWriter,
-					Reverse:       true,
-					NoHealthd:     !usesHealthd,
-					RemoveOrphans: cmd.Bool("remove-orphans"),
-
-					// A delete that failed here must not look like success: the
-					// ensure below would accept the surviving instance and exit 0.
-					ReportErrors: true,
-					Progress:     progress,
-				})
-				if err != nil {
-					return err
-				}
-			}
-
-			if usesHealthd && !p.ClientConfig.Healthd.External {
-				err = healthdUp(ctx, p, c, healthdUpArgs{
-					Binary:   cmd.String("healthd-binary"),
-					Image:    healthdImage(),
-					Incus:    cmd.String("healthd-incus"),
-					Network:  cmd.String("healthd-network"),
-					Scope:    cmd.String("healthd-scope"),
-					Pull:     cmd.String("pull"),
-					Timeout:  cmd.Duration("timeout"),
-					Workers:  cmd.Root().Int("workers"),
-					Debug:    cmd.Root().Bool("debug"),
-					Trace:    cmd.Root().Bool("trace"),
-					Writer:   cmd.Root().ErrWriter,
-					Progress: progress,
-				})
-				if err != nil {
-					return err
-				}
-			}
-
-			// Only now, after the --recreate down: that one deletes the
-			// project's networks, so it has to take the DNS sidecar and wiring
-			// attached to them down too, or the delete fails with "in use".
-			var dnsConfigs map[string]string
-			var dnsSubject string
-			if cmd.Bool("no-dns") {
-				p.ClientConfig.DNS.Disabled = true
-			}
-
-			usesDNS := !p.ClientConfig.DNS.Disabled
-			if usesDNS {
-				err = dnsUp(ctx, p, c, dnsUpArgs{
-					Image:    dnsImage(),
-					Pull:     cmd.String("pull"),
-					Timeout:  cmd.Duration("timeout"),
-					Workers:  cmd.Root().Int("workers"),
-					Debug:    cmd.Root().Bool("debug"),
-					Trace:    cmd.Root().Bool("trace"),
-					Writer:   cmd.Root().ErrWriter,
-					Progress: progress,
-				})
-				if err != nil {
-					return err
-				}
-
-				dnsAddrs, err := resolveDNSIPs(ctx, c, cmd.Duration("timeout"))
-				if err != nil {
-					c.LogError("Getting dns daemon IP", "error", err)
-					return errLogged.Wrap(err)
-				}
-				dnsIP := dnsAddrs[0].String()
-				dnsSubject = formatHostCIDRs(dnsAddrs)
-
-				zone := p.ClientConfig.DNS.Zone
-				if zone == "" {
-					pConfig, pErr := c.Global().ProjectConfig(p.Name)
-					if pErr == nil && pConfig[shared.DNSZoneKey] != "" {
-						zone = pConfig[shared.DNSZoneKey]
-					} else {
-						zone = p.Name + "." + project.DefaultDNSZoneSuffix
-					}
-				}
-				dnsProjectConfig := map[string]string{shared.DNSZoneKey: zone}
-				if p.ClientConfig.DNS.Transfer || len(p.ClientConfig.DNS.AllowTransfer) > 0 {
-					dnsProjectConfig[shared.DNSTransferKey] = "true"
-				}
-				err = c.Global().UpdateProjectConfig(p.Name, dnsProjectConfig)
-				if err != nil {
-					c.LogError("Updating project dns zone", "error", err)
-					return errLogged.Wrap(err)
-				}
-
-				dnsConfigs = map[string]string{
-					"oci.dns.nameservers": dnsIP,
-					"oci.dns.search":      strings.TrimSuffix(zone, "."),
-				}
-
-				if p.InstanceDefaults == nil {
-					p.InstanceDefaults = map[string]string{}
-				}
-				maps.Copy(p.InstanceDefaults, dnsConfigs)
-			}
-
-			// Sidecar images carry a HEALTHCHECK on /ready, but with --no-healthd
-			// nothing executes it, so up waits for readiness itself. Every sidecar
-			// brought up above is checked through the same wait.
-			if usesHealthd && !p.ClientConfig.Healthd.External {
-				hc, _, herr := healthdClient(p, c)
-				if herr != nil {
-					c.LogError("Finding healthd", "error", herr)
-					return errLogged.Wrap(herr)
-				}
-				if hc != c {
-					if herr = hc.Open(); herr != nil {
-						c.LogError("Opening the healthd project", "error", herr)
-						return errLogged.Wrap(herr)
-					}
-					defer hc.WarnError(hc.Done, "Failure during Client.Done()")
-				}
-				name, herr := hc.FindHealthd()
-				if herr != nil {
-					c.LogError("Finding healthd", "error", herr)
-					return errLogged.Wrap(herr)
-				}
-				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, hc.IncusProject(), 9153, os.Getenv("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"))
-				if err != nil {
-					c.LogError("Waiting for healthd to be ready", "error", err)
-					return errLogged.Wrap(err)
-				}
-			}
-			if usesDNS {
-				name, proj, derr := findDNS(ctx, c)
-				if derr != nil {
-					c.LogError("Finding the dns daemon", "error", derr)
-					return errLogged.Wrap(derr)
-				}
-				err = waitSidecarReady(ctx, cmd.Duration("timeout"), name, proj, 9153, os.Getenv("INCUS_COMPOSE_DNS_HTTP_TOKEN"))
-				if err != nil {
-					c.LogError("Waiting for the dns daemon to be ready", "error", err)
-					return errLogged.Wrap(err)
-				}
-			}
-
-			resources, err := p.Resources(ctx, c, project.ResourcesScale(scale), project.ResourcesRemoveSurplus())
-			if err != nil {
-				c.LogError("Getting project resources in reCreate", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			order, err := p.ServiceOrder(false)
-			if err != nil {
-				c.LogError("Getting the service dependency order", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			myResources := filterResources(p, resources, args)
-
-			stack := client.NewStack(c, client.StackWorkers(cmd.Root().Int("workers")), client.StackFailFast())
-			stack.AddOrdered(order, myResources)
-
-			c.LogDebug("Ensure", "resources", stack.All())
-
-			startOptions := append(append([]client.Option{}, runOptions...), client.OptionCreate())
-			if buildInfo.Mode != client.BuildAuto || buildInfo.PreferredBuilder != "" {
-				startOptions = append(startOptions, client.OptionBuild(buildInfo))
-			}
-			startOptions = append(startOptions, client.OptionDependencyTimeout(cmd.Duration("dependency-timeout")))
-
-			err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure, startOptions...)
-			if err != nil {
-				c.LogError("Ensuring resources", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			orphans, err := findOrphanInstances(ctx, c, resources)
-			if err != nil {
-				c.LogWarn("Listing orphaned instances", "error", err)
-			} else if len(orphans) > 0 {
-				if cmd.Bool("remove-orphans") {
-					err = removeOrphanInstances(ctx, c, orphans, cmd.Root().Int("workers"), cmd.Duration("timeout"))
-					if err != nil {
-						c.LogError("Removing orphaned instances", "error", err)
-						return errLogged.Wrap(err)
-					}
-				} else {
-					orphanNames := make([]string, len(orphans))
-					for i, o := range orphans {
-						orphanNames[i] = o.Name
-					}
-					c.LogWarn(
-						fmt.Sprintf("Found orphan instances (%s) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up.", strings.Join(orphanNames, ", ")),
-						"orphans", orphanNames,
-					)
-				}
-			}
-
-			// A replaced image only reaches an instance created from it again,
-			// so the ones the ensure above found on the previous fingerprint are
-			// torn down and made from the new one, as are the ones created from
-			// an older service config. Not gated on the pull policy: compose's
-			// `up` recreates a container whose image changed, whatever changed
-			// it, `pull` included (#271). An image override is preserved unless
-			// a forced build actually reuploaded its service image.
-			stale, dropOverrides := staleInstances(myResources, buildInfo.Mode == client.BuildForce)
-			if len(stale) > 0 {
-				recreateOptions := append([]client.Option{}, startOptions...)
-				if buildInfo.Mode == client.BuildForce {
-					// The first ensure already built the image; do not build it again here.
-					recreateOptions = append(recreateOptions, client.OptionBuild(client.BuildInfo{
-						Mode:             client.BuildAuto,
-						PreferredBuilder: buildInfo.PreferredBuilder,
-					}))
-				}
-
-				c.LogDebug("Recreating outdated instances", "instances", stale)
-
-				myResources, stack, err = recreateStaleInstances(ctx, p, c, recreateStaleArgs{
-					Stale:         stale,
-					DropOverrides: dropOverrides,
-					Scale:         scale,
-					FilterArgs:    args,
-					Order:         order,
-					Workers:       cmd.Root().Int("workers"),
-					Timeout:       cmd.Duration("timeout"),
-					StartUpdated:  !cmd.Bool("no-start"),
-					StartOptions:  recreateOptions,
-					BackfillDNS:   len(dnsConfigs) > 0,
-					Pull:          pullMode,
-				})
-				if err != nil {
-					return err
-				}
-			}
-
-			if len(dnsConfigs) > 0 {
-				for _, res := range myResources {
-					for _, r := range res {
-						inst, ok := r.(*client.Instance)
-						if ok && inst.IsEnsured() {
-							err = backfillDNSConfigs(ctx, inst)
-							if err != nil {
-								c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
-								return errLogged.Wrap(err)
-							}
-						}
-					}
-				}
-			}
-
-			stampDNSACLSubject(myResources, dnsSubject)
-
-			// Start
-			startFilter := func(r client.Resource) bool {
-				if cmd.Bool("no-start") && r.Kind() == client.KindInstance {
-					return false
-				}
-
-				return r.IsEnsured()
-			}
-
-			err = stack.ForActionF(client.ActionStart, startFilter).Run(ctx, client.ActionStart, startOptions...)
-			if err != nil {
-				c.LogError("Starting resources", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			// Nothing was started, so there is nothing to stream logs from.
-			if cmd.Bool("detach") || cmd.Bool("no-start") {
-				_ = c.Done()
-				return nil
-			}
-
-			// Stop rendering progress before streaming logs; it is idempotent so
-			// the deferred call above becomes a no-op.
-			if progress != nil {
-				progress.Stop(c)
-			}
-
-			logsCtx, stopNotify := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-			defer stopNotify()
-
-			_ = logs(logsCtx, c, logsArgs{
-				Instances:   projectInstances(ctx, c, p, -1, slices.Sorted(maps.Keys(myResources))...),
-				Follow:      true,
-				NoLogPrefix: cmd.Bool("no-log-prefix"),
-				Timestamps:  cmd.Bool("timestamps"),
-				Writer:      cmd.Root().Writer,
-			})
-
-			// The interrupt that ended the log stream should stop the
-			// services but preserve instances, volumes and networks,
-			// matching the behavior of `docker compose up` on Ctrl-C.
-			return stop(ctx, p, rc, stopArgs{
-				Timeout:  cmd.Duration("timeout"),
-				NoDeps:   cmd.Bool("no-deps"),
-				Services: cmd.Args().Slice(),
-				Workers:  cmd.Root().Int("workers"),
-				Debug:    cmd.Root().Bool("debug"),
-				Scale:    scale,
-				Writer:   cmd.Root().ErrWriter,
-				Reverse:  true,
-			})
+			return up(ctx, args)
 		},
 	}
+}
+
+type upArgs struct {
+	Services          []string
+	LoadOptions       []project.LoadOption
+	Recreate          bool
+	NoStart           bool
+	Timeout           time.Duration
+	DependencyTimeout time.Duration
+	Scale             map[string]int
+	Pull              string
+	PullMode          client.PullMode
+	Build             client.BuildMode
+	Builder           string
+	NoDeps            bool
+	Detach            bool
+	NoHealthd         bool
+	ExternalHealthd   bool
+	HealthdBinary     string
+	HealthdIncus      string
+	HealthdNetwork    string
+	HealthdScope      string
+	NoDNS             bool
+	AllowLocalStorage bool
+	RemoveOrphans     bool
+	Project           bool
+	NoColor           bool
+	QuietPull         bool
+	NoLogPrefix       bool
+	Timestamps        bool
+	Debug             bool
+	Trace             bool
+	Workers           int
+	Writer            io.Writer
+	ErrWriter         io.Writer
+}
+
+func newUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
+	build := client.BuildAuto
+	if cmd.Bool("build") {
+		build = client.BuildForce
+	} else if cmd.Bool("no-build") {
+		build = client.BuildNever
+	}
+
+	return upArgs{
+		Services:          cmd.Args().Slice(),
+		LoadOptions:       buildLoadOptions(ctx, cmd),
+		Recreate:          cmd.Bool("recreate"),
+		NoStart:           cmd.Bool("no-start"),
+		Timeout:           cmd.Duration("timeout"),
+		DependencyTimeout: cmd.Duration("dependency-timeout"),
+		Pull:              cmd.String("pull"),
+		PullMode:          parsePullMode(cmd.String("pull")),
+		Build:             build,
+		Builder:           cmd.String("builder"),
+		NoDeps:            cmd.Bool("no-deps"),
+		Detach:            cmd.Bool("detach"),
+		NoHealthd:         cmd.Bool("no-healthd"),
+		ExternalHealthd:   cmd.Bool("external-healthd"),
+		HealthdBinary:     cmd.String("healthd-binary"),
+		HealthdIncus:      cmd.String("healthd-incus"),
+		HealthdNetwork:    cmd.String("healthd-network"),
+		HealthdScope:      cmd.String("healthd-scope"),
+		NoDNS:             cmd.Bool("no-dns"),
+		AllowLocalStorage: cmd.Bool("allow-local-storage"),
+		RemoveOrphans:     cmd.Bool("remove-orphans"),
+		Project:           cmd.Bool("project"),
+		NoColor:           cmd.Bool("no-color"),
+		QuietPull:         cmd.Bool("quiet-pull"),
+		NoLogPrefix:       cmd.Bool("no-log-prefix"),
+		Timestamps:        cmd.Bool("timestamps"),
+		Debug:             cmd.Root().Bool("debug"),
+		Trace:             cmd.Root().Bool("trace"),
+		Workers:           cmd.Root().Int("workers"),
+		Writer:            cmd.Root().Writer,
+		ErrWriter:         cmd.Root().ErrWriter,
+	}
+}
+
+func parsePullMode(value string) client.PullMode {
+	switch value {
+	case "always":
+		return client.PullAlways
+	case "never":
+		return client.PullNever
+	default:
+		return client.PullMissing
+	}
+}
+
+func up(ctx context.Context, args upArgs) error {
+	if args.NoColor {
+		ctx = context.WithValue(ctx, noColorKey{}, true)
+	}
+	noColor := noColor(ctx)
+
+	globalClient, err := clientFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	if err := globalClient.Connect(); err != nil {
+		return err
+	}
+
+	p, err := project.New().Load(ctx, args.LoadOptions...)
+	if err != nil {
+		globalClient.LogError("Loading the project", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	for _, s := range slices.Concat(args.Services, slices.Sorted(maps.Keys(args.Scale))) {
+		_, ok := p.Services[s]
+		if !ok {
+			err := client.ErrNotFound.WithKindName(client.KindInstance, s)
+			globalClient.LogError("Service not found", "service", s)
+			return errLogged.Wrap(err)
+		}
+	}
+
+	if args.ExternalHealthd {
+		p.ClientConfig.Healthd.External = true
+	}
+	// Before anything reads it: a --recreate runs down first, which
+	// removes the DNS wiring unless DNS is off.
+	if !args.NoDNS && !p.ClientConfig.DNS.Disabled && globalClient.Restricted() {
+		globalClient.LogWarn(restrictedDNSWarning)
+		p.ClientConfig.DNS.Disabled = true
+	}
+	if args.AllowLocalStorage {
+		p.ClientConfig.AllowLocalStorage = true
+	}
+
+	c, err := globalClient.EnsureProject(
+		p.Name,
+		client.EnsureProjectWithCreate(),
+		client.EnsureProjectWithConfig(p.ClientConfig.XIncus),
+		client.EnsureProjectWithNetworkDriver(p.ClientConfig.Network.Driver),
+	)
+	if err != nil {
+		globalClient.LogError("Getting the incus project", "error", err)
+		return errLogged.Wrap(err)
+	}
+	defer c.WarnError(c.Done, "Failure during Client.Done()")
+
+	// Persist the resolved pool so down finds volumes without --storage-pool.
+	err = globalClient.UpdateProjectConfig(p.Name, map[string]string{
+		storagePoolKey: c.Config().DefaultStoragePool,
+	})
+	if err != nil {
+		globalClient.LogWarn("Persisting the storage pool", "error", err)
+	}
+
+	err = c.Open()
+	if err != nil {
+		globalClient.LogError("Opening the project client", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	c.LogDebug("Running on network type", "type", c.NetworkType())
+
+	// The recreate client has own errors it ignores and it registers
+	// its own hooks (DNSWatcher).
+	rc := c.Clone()
+
+	// Cloned here, before progress and the DNS watcher attach to c:
+	// Clone copies hooks, and pull attaches the progress renderer
+	// itself, so cloning later would report every pull action twice.
+	// Its resource cache stays separate, so the instances pull builds
+	// before DNS defaults are set do not shadow the ensure's.
+	pullC := c.Clone()
+
+	// We start all resources, just ignore that warning but let progress know them (so add before - LIFO - progress runs before).
+	c.IgnoreError(client.ActionStart, client.ErrRunning)
+	c.IgnoreError(client.ActionStop, client.ErrNotRunning)
+
+	// Register the DNS Watcher after the progress renderer so progress waits for the dns changes.
+	err = c.RegisterDNSWatcher()
+	if err != nil {
+		globalClient.LogError("Registering the DNS watcher", "project", p.Name, "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	usesHealthd := !args.NoHealthd
+	if usesHealthd && !healthdInUseByProject(globalClient, p) {
+		usesHealthd = false
+	}
+
+	buildInfo := client.BuildInfo{
+		Mode:             args.Build,
+		PreferredBuilder: args.Builder,
+	}
+
+	runOptions := []client.Option{client.OptionTimeout(args.Timeout)}
+	if !p.ClientConfig.Healthd.External && !usesHealthd {
+		runOptions = append(runOptions, client.OptionNoHealthd())
+	}
+
+	if p.ClientConfig.Healthd.External {
+		runOptions = append(runOptions, client.OptionExternalHealthd())
+	}
+
+	recreate := args.Recreate
+
+	scale := args.Scale
+	filterArgs := filterResourcesArgs{
+		OnlyServices:     args.Services,
+		WithDependencies: !args.NoDeps,
+		Reverse:          recreate,
+	}
+
+	// "missing" and the legacy "policy" are the default, as is anything unknown.
+	pullMode := args.PullMode
+
+	var progress *progressRenderer
+	if !args.Debug {
+		progress = newProgressRenderer(args.ErrWriter, progressMode(ctx), noColor, "up")
+		progress.Start(ctx, c)
+		defer progress.Stop(c)
+	}
+
+	// The ensure below carries no pull mode, so this is where --pull
+	// lands. Built images stay with the ensure below, healthd with healthdUp.
+	err = pull(ctx, p, pullC, pullArgs{
+		Services:        args.Services,
+		WithDeps:        !args.NoDeps,
+		IgnoreBuildable: true,
+		Quiet:           args.QuietPull,
+		Pull:            pullMode,
+		Scale:           scale,
+		Workers:         args.Workers,
+		Debug:           args.Debug,
+		Writer:          args.ErrWriter,
+		Progress:        progress,
+	})
+	if err != nil {
+		return err
+	}
+
+	downServices, downNoDeps := args.Services, args.NoDeps
+
+	if recreate {
+		err = down(ctx, p, rc, downArgs{
+			Project:       args.Project,
+			Volumes:       false,
+			Images:        false,
+			Timeout:       args.Timeout,
+			NoDeps:        downNoDeps,
+			NoNetworks:    len(downServices) != 0,
+			Services:      downServices,
+			Workers:       args.Workers,
+			Debug:         args.Debug,
+			Scale:         scale,
+			Writer:        args.ErrWriter,
+			Reverse:       true,
+			NoHealthd:     !usesHealthd,
+			RemoveOrphans: args.RemoveOrphans,
+
+			// A delete that failed here must not look like success: the
+			// ensure below would accept the surviving instance and exit 0.
+			ReportErrors: true,
+			Progress:     progress,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if usesHealthd && !p.ClientConfig.Healthd.External {
+		err = healthdUp(ctx, p, c, healthdUpArgs{
+			Binary:   args.HealthdBinary,
+			Image:    healthdImage(),
+			Incus:    args.HealthdIncus,
+			Network:  args.HealthdNetwork,
+			Scope:    args.HealthdScope,
+			Pull:     args.Pull,
+			Timeout:  args.Timeout,
+			Workers:  args.Workers,
+			Debug:    args.Debug,
+			Trace:    args.Trace,
+			Writer:   args.ErrWriter,
+			Progress: progress,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// Only now, after the --recreate down: that one deletes the
+	// project's networks, so it has to take the DNS sidecar and wiring
+	// attached to them down too, or the delete fails with "in use".
+	var dnsConfigs map[string]string
+	var dnsSubject string
+	if args.NoDNS {
+		p.ClientConfig.DNS.Disabled = true
+	}
+
+	usesDNS := !p.ClientConfig.DNS.Disabled
+	if usesDNS {
+		err = dnsUp(ctx, p, c, dnsUpArgs{
+			Image:    dnsImage(),
+			Pull:     args.Pull,
+			Timeout:  args.Timeout,
+			Workers:  args.Workers,
+			Debug:    args.Debug,
+			Trace:    args.Trace,
+			Writer:   args.ErrWriter,
+			Progress: progress,
+		})
+		if err != nil {
+			return err
+		}
+
+		dnsAddrs, err := resolveDNSIPs(ctx, c, args.Timeout)
+		if err != nil {
+			c.LogError("Getting dns daemon IP", "error", err)
+			return errLogged.Wrap(err)
+		}
+		dnsIP := dnsAddrs[0].String()
+		dnsSubject = formatHostCIDRs(dnsAddrs)
+
+		zone := p.ClientConfig.DNS.Zone
+		if zone == "" {
+			pConfig, pErr := c.Global().ProjectConfig(p.Name)
+			if pErr == nil && pConfig[shared.DNSZoneKey] != "" {
+				zone = pConfig[shared.DNSZoneKey]
+			} else {
+				zone = p.Name + "." + project.DefaultDNSZoneSuffix
+			}
+		}
+		dnsProjectConfig := map[string]string{shared.DNSZoneKey: zone}
+		if p.ClientConfig.DNS.Transfer || len(p.ClientConfig.DNS.AllowTransfer) > 0 {
+			dnsProjectConfig[shared.DNSTransferKey] = "true"
+		}
+		err = c.Global().UpdateProjectConfig(p.Name, dnsProjectConfig)
+		if err != nil {
+			c.LogError("Updating project dns zone", "error", err)
+			return errLogged.Wrap(err)
+		}
+
+		dnsConfigs = map[string]string{
+			"oci.dns.nameservers": dnsIP,
+			"oci.dns.search":      strings.TrimSuffix(zone, "."),
+		}
+
+		if p.InstanceDefaults == nil {
+			p.InstanceDefaults = map[string]string{}
+		}
+		maps.Copy(p.InstanceDefaults, dnsConfigs)
+	}
+
+	// Sidecar images carry a HEALTHCHECK on /ready, but with --no-healthd
+	// nothing executes it, so up waits for readiness itself. Every sidecar
+	// brought up above is checked through the same wait.
+	if usesHealthd && !p.ClientConfig.Healthd.External {
+		hc, _, herr := healthdClient(p, c)
+		if herr != nil {
+			c.LogError("Finding healthd", "error", herr)
+			return errLogged.Wrap(herr)
+		}
+		if hc != c {
+			if herr = hc.Open(); herr != nil {
+				c.LogError("Opening the healthd project", "error", herr)
+				return errLogged.Wrap(herr)
+			}
+			defer hc.WarnError(hc.Done, "Failure during Client.Done()")
+		}
+		name, herr := hc.FindHealthd()
+		if herr != nil {
+			c.LogError("Finding healthd", "error", herr)
+			return errLogged.Wrap(herr)
+		}
+		err = waitSidecarReady(ctx, args.Timeout, name, hc.IncusProject(), 9153, os.Getenv("INCUS_COMPOSE_HEALTHD_HTTP_TOKEN"))
+		if err != nil {
+			c.LogError("Waiting for healthd to be ready", "error", err)
+			return errLogged.Wrap(err)
+		}
+	}
+	if usesDNS {
+		name, proj, derr := findDNS(ctx, c)
+		if derr != nil {
+			c.LogError("Finding the dns daemon", "error", derr)
+			return errLogged.Wrap(derr)
+		}
+		err = waitSidecarReady(ctx, args.Timeout, name, proj, 9153, os.Getenv("INCUS_COMPOSE_DNS_HTTP_TOKEN"))
+		if err != nil {
+			c.LogError("Waiting for the dns daemon to be ready", "error", err)
+			return errLogged.Wrap(err)
+		}
+	}
+
+	resources, err := p.Resources(ctx, c, project.ResourcesScale(scale), project.ResourcesRemoveSurplus())
+	if err != nil {
+		c.LogError("Getting project resources in reCreate", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	order, err := p.ServiceOrder(false)
+	if err != nil {
+		c.LogError("Getting the service dependency order", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	myResources := filterResources(p, resources, filterArgs)
+
+	stack := client.NewStack(c, client.StackWorkers(args.Workers), client.StackFailFast())
+	stack.AddOrdered(order, myResources)
+
+	c.LogDebug("Ensure", "resources", stack.All())
+
+	startOptions := append(append([]client.Option{}, runOptions...), client.OptionCreate())
+	if buildInfo.Mode != client.BuildAuto || buildInfo.PreferredBuilder != "" {
+		startOptions = append(startOptions, client.OptionBuild(buildInfo))
+	}
+	startOptions = append(startOptions, client.OptionDependencyTimeout(args.DependencyTimeout))
+
+	err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure, startOptions...)
+	if err != nil {
+		c.LogError("Ensuring resources", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	orphans, err := findOrphanInstances(ctx, c, resources)
+	if err != nil {
+		c.LogWarn("Listing orphaned instances", "error", err)
+	} else if len(orphans) > 0 {
+		if args.RemoveOrphans {
+			err = removeOrphanInstances(ctx, c, orphans, args.Workers, args.Timeout)
+			if err != nil {
+				c.LogError("Removing orphaned instances", "error", err)
+				return errLogged.Wrap(err)
+			}
+		} else {
+			orphanNames := make([]string, len(orphans))
+			for i, o := range orphans {
+				orphanNames[i] = o.Name
+			}
+			c.LogWarn(
+				fmt.Sprintf("Found orphan instances (%s) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up.", strings.Join(orphanNames, ", ")),
+				"orphans", orphanNames,
+			)
+		}
+	}
+
+	// A replaced image only reaches an instance created from it again,
+	// so the ones the ensure above found on the previous fingerprint are
+	// torn down and made from the new one, as are the ones created from
+	// an older service config. Not gated on the pull policy: compose's
+	// `up` recreates a container whose image changed, whatever changed
+	// it, `pull` included (#271). An image override is preserved unless
+	// a forced build actually reuploaded its service image.
+	stale, dropOverrides := staleInstances(myResources, buildInfo.Mode == client.BuildForce)
+	if len(stale) > 0 {
+		recreateOptions := append([]client.Option{}, startOptions...)
+		if buildInfo.Mode == client.BuildForce {
+			// The first ensure already built the image; do not build it again here.
+			recreateOptions = append(recreateOptions, client.OptionBuild(client.BuildInfo{
+				Mode:             client.BuildAuto,
+				PreferredBuilder: buildInfo.PreferredBuilder,
+			}))
+		}
+
+		c.LogDebug("Recreating outdated instances", "instances", stale)
+
+		myResources, stack, err = recreateStaleInstances(ctx, p, c, recreateStaleArgs{
+			Stale:         stale,
+			DropOverrides: dropOverrides,
+			Scale:         scale,
+			FilterArgs:    filterArgs,
+			Order:         order,
+			Workers:       args.Workers,
+			Timeout:       args.Timeout,
+			StartUpdated:  !args.NoStart,
+			StartOptions:  recreateOptions,
+			BackfillDNS:   len(dnsConfigs) > 0,
+			Pull:          pullMode,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if len(dnsConfigs) > 0 {
+		for _, res := range myResources {
+			for _, r := range res {
+				inst, ok := r.(*client.Instance)
+				if ok && inst.IsEnsured() {
+					err = backfillDNSConfigs(ctx, inst)
+					if err != nil {
+						c.LogError("Adding DNS configs to instance", "instance", inst.Name(), "error", err)
+						return errLogged.Wrap(err)
+					}
+				}
+			}
+		}
+	}
+
+	stampDNSACLSubject(myResources, dnsSubject)
+
+	// Start
+	startFilter := func(r client.Resource) bool {
+		if args.NoStart && r.Kind() == client.KindInstance {
+			return false
+		}
+
+		return r.IsEnsured()
+	}
+
+	err = stack.ForActionF(client.ActionStart, startFilter).Run(ctx, client.ActionStart, startOptions...)
+	if err != nil {
+		c.LogError("Starting resources", "error", err)
+		return errLogged.Wrap(err)
+	}
+
+	// Nothing was started, so there is nothing to stream logs from.
+	if args.Detach || args.NoStart {
+		_ = c.Done()
+		return nil
+	}
+
+	// Stop rendering progress before streaming logs; it is idempotent so
+	// the deferred call above becomes a no-op.
+	if progress != nil {
+		progress.Stop(c)
+	}
+
+	logsCtx, stopNotify := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopNotify()
+
+	_ = logs(logsCtx, c, logsArgs{
+		Instances:   projectInstances(ctx, c, p, -1, slices.Sorted(maps.Keys(myResources))...),
+		Follow:      true,
+		NoLogPrefix: args.NoLogPrefix,
+		Timestamps:  args.Timestamps,
+		Writer:      args.Writer,
+	})
+
+	// The interrupt that ended the log stream should stop the
+	// services but preserve instances, volumes and networks,
+	// matching the behavior of `docker compose up` on Ctrl-C.
+	return stop(ctx, p, rc, stopArgs{
+		Timeout:  args.Timeout,
+		NoDeps:   args.NoDeps,
+		Services: args.Services,
+		Workers:  args.Workers,
+		Debug:    args.Debug,
+		Scale:    scale,
+		Writer:   args.ErrWriter,
+		Reverse:  true,
+	})
 }
 
 // staleInstances returns the ensured instances created from an older service
