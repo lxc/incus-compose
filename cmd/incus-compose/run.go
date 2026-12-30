@@ -588,6 +588,10 @@ func newRunCommand() *cli.Command {
 				Name:  "no-color",
 				Usage: "Produce monochrome output",
 			},
+			ignoredBoolFlag("no-recreate", "Accepted for docker compose compatibility, run never recreates"),
+			unsupportedStringSliceFlag("cap-add"),
+			unsupportedStringSliceFlag("cap-drop"),
+			unsupportedBoolFlag("use-aliases"),
 		},
 		// Everything after SERVICE is the command, not our flags.
 		StopOnNthArg: &nthArg,
