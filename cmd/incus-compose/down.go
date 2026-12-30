@@ -337,8 +337,16 @@ func newDownCommand() *cli.Command {
 				Usage:   "Remove containers for services not defined in the Compose file",
 				Sources: cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			globalClient, err := clientFromContext(ctx)
 			if err != nil {
 				return err

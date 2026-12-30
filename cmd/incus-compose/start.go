@@ -182,8 +182,16 @@ func newStartCommand() *cli.Command {
 				Usage:   "Scale SERVICE to NUM instances (service=num)",
 				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			p, c, err := loadProject(ctx, cmd)
 			if err != nil {
 				return err
