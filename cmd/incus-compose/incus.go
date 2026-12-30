@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -28,6 +32,16 @@ func newIncusCommand(g *globalFlags) *cli.Command {
 			}
 
 			incusProject := client.SanitizeProjectName(p.Name)
+
+			if g.DryRun {
+				execPath, err := exec.LookPath("incus")
+				if err != nil {
+					return errors.New("'incus' not found in PATH")
+				}
+
+				_, err = fmt.Fprintf(cmd.Root().Writer, "%s %s", execPath, strings.Join(cmd.Args().Slice(), " "))
+				return err
+			}
 
 			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(g.Remote), []string{"INCUS_PROJECT=" + incusProject}, cmd.Args().Slice()...)
 		},

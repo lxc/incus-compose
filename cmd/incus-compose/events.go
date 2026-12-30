@@ -22,7 +22,8 @@ func newEventsCommand(g *globalFlags) *cli.Command {
 	var types []string
 	var format string
 	var asJSON bool
-	var dryRun bool
+	var since string
+	var until string
 
 	return &cli.Command{
 		Name:     "events",
@@ -50,14 +51,28 @@ func newEventsCommand(g *globalFlags) *cli.Command {
 				Destination: &asJSON,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_EVENTS_JSON"),
 			},
-			&cli.BoolFlag{
-				Name:        "dry-run",
-				Usage:       "Print the incus command instead of running it",
-				Destination: &dryRun,
+			&cli.StringFlag{
+				Name:        "since",
+				Usage:       "Show events since timestamp (accepted but not implemented)",
+				Destination: &since,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_EVENTS_SINCE"),
+			},
+			&cli.StringFlag{
+				Name:        "until",
+				Usage:       "Stream events until timestamp (accepted but not implemented)",
+				Destination: &until,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_EVENTS_UNTIL"),
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			globalClient := client.New(ctx)
+
+			if since != "" {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --since is not supported and will be ignored\n")
+			}
+			if until != "" {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --until is not supported and will be ignored\n")
+			}
 
 			if cmd.Args().Len() > 0 {
 				globalClient.LogError("events reports the whole project; incus monitor cannot filter by service",
@@ -84,7 +99,7 @@ func newEventsCommand(g *globalFlags) *cli.Command {
 				iArgs = append(iArgs, "--type", t)
 			}
 
-			if dryRun {
+			if g.DryRun {
 				execPath, err := exec.LookPath("incus")
 				if err != nil {
 					return errors.New("'incus' not found in PATH")

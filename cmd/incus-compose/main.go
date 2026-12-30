@@ -65,6 +65,14 @@ const descriptionFormat = "incus-compose: %s"
 // errLogged is an internal sentinel error, return it to silence the error but exit 1.
 var errLogged = client.NewError("Logged error")
 
+// errDryRun is returned from the root Before hook when --dry-run is given to
+// a command that does not support it; main exits 0 after the warning.
+var errDryRun = errors.New("dry-run is not supported for this command")
+
+// dryRunPassthroughCommands shell out to the incus CLI and honor --dry-run by
+// printing the command instead of running it.
+var dryRunPassthroughCommands = []string{"cp", "events", "exec", "incus", "port-forward", "top"}
+
 // errExitCode carries a one-off's own status out to main, which is what `run`
 // exists to report.
 type errExitCode int
@@ -97,6 +105,7 @@ type globalFlags struct {
 	Trace             bool
 	Workers           int
 	AllowRemoteMounts bool
+	DryRun            bool
 }
 
 // buildLoadOptions converts CLI flags to project.LoadOption slice.
@@ -831,6 +840,12 @@ func newRootCommand() *cli.Command {
 				Destination: &g.AllowRemoteMounts,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_ALLOW_REMOTE_MOUNTS"),
 			},
+			&cli.BoolFlag{
+				Name:        "dry-run",
+				Usage:       `Execute command in dry run mode; commands not shelling out to incus warn and exit without changes`,
+				Destination: &g.DryRun,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_DRY_RUN"),
+			},
 		},
 		Commands: commands,
 		Before: func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
@@ -839,6 +854,18 @@ func newRootCommand() *cli.Command {
 			// nothing and fails outright without a server.
 			if slices.Contains(os.Args, shellCompletionFlag) {
 				return ctx, nil
+			}
+
+			// Only the passthrough commands honor --dry-run; threading it
+			// through the Go client is its own change, so the rest warn and
+			// stop here, before anything dials the server. Before runs with
+			// the root command, so the one being run is the first argument.
+			if g.DryRun {
+				name := cmd.Args().First()
+				if name != "" && !slices.Contains(dryRunPassthroughCommands, name) {
+					_, _ = fmt.Fprintf(cmd.ErrWriter, "Warning: --dry-run is not supported for %q; nothing was done\n", name)
+					return ctx, errDryRun
+				}
 			}
 
 			noColor := false
@@ -945,6 +972,10 @@ func newRootCommand() *cli.Command {
 
 func main() {
 	if err := newRootCommand().Run(context.Background(), os.Args); err != nil {
+		if errors.Is(err, errDryRun) {
+			return
+		}
+
 		var code errExitCode
 		if errors.As(err, &code) {
 			os.Exit(int(code))

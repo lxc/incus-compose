@@ -205,7 +205,6 @@ func newPortCommand(g *globalFlags) *cli.Command {
 // incus-compose extension without a `docker compose` counterpart.
 func newPortForwardCommand(g *globalFlags) *cli.Command {
 	var index int
-	var dryRun bool
 
 	return &cli.Command{
 		Name:          "port-forward",
@@ -220,11 +219,6 @@ func newPortForwardCommand(g *globalFlags) *cli.Command {
 				Value:       0,
 				Destination: &index,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_PORT_FORWARD_INDEX"),
-			},
-			&cli.BoolFlag{
-				Name:        "dry-run",
-				Usage:       "Print the incus command instead of running it",
-				Destination: &dryRun,
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -264,7 +258,7 @@ func newPortForwardCommand(g *globalFlags) *cli.Command {
 
 			iArgs := []string{"port-forward", inst.IncusName(), target, listen}
 
-			if dryRun {
+			if g.DryRun {
 				execPath, err := exec.LookPath("incus")
 				if err != nil {
 					return errors.New("'incus' not found in PATH")

@@ -43,7 +43,6 @@ func newCpCommand(g *globalFlags) *cli.Command {
 	var index int
 	var archive bool
 	var followLink bool
-	var dryRun bool
 
 	return &cli.Command{
 		Name:          "cp",
@@ -72,11 +71,6 @@ func newCpCommand(g *globalFlags) *cli.Command {
 				Usage:       "Always follow symbolic links in SRC_PATH",
 				Destination: &followLink,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_CP_FOLLOW_LINK"),
-			},
-			&cli.BoolFlag{
-				Name:        "dry-run",
-				Usage:       "Print the incus command instead of running it",
-				Destination: &dryRun,
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -145,7 +139,7 @@ func newCpCommand(g *globalFlags) *cli.Command {
 				iArgs = append(iArgs, src.path, instancePath(inst.IncusName(), dst.path))
 			}
 
-			if dryRun {
+			if g.DryRun {
 				execPath, err := exec.LookPath("incus")
 				if err != nil {
 					return errors.New("'incus' not found in PATH")

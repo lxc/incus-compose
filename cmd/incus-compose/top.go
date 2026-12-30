@@ -20,7 +20,6 @@ func newTopCommand(g *globalFlags) *cli.Command {
 	var columns string
 	var format string
 	var refresh int
-	var dryRun bool
 
 	return &cli.Command{
 		Name:     "top",
@@ -45,11 +44,6 @@ func newTopCommand(g *globalFlags) *cli.Command {
 				Usage:       "Refresh delay in seconds, 10 at the lowest",
 				Destination: &refresh,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_TOP_REFRESH"),
-			},
-			&cli.BoolFlag{
-				Name:        "dry-run",
-				Usage:       "Print the incus command instead of running it",
-				Destination: &dryRun,
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -80,7 +74,7 @@ func newTopCommand(g *globalFlags) *cli.Command {
 				iArgs = append(iArgs, "--refresh", strconv.Itoa(refresh))
 			}
 
-			if dryRun {
+			if g.DryRun {
 				execPath, err := exec.LookPath("incus")
 				if err != nil {
 					return errors.New("'incus' not found in PATH")

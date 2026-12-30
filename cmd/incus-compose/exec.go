@@ -13,7 +13,6 @@ import (
 
 // execCommand implements `incus-compose exec` similar to `docker compose exec`.
 func newExecCommand(g *globalFlags) *cli.Command {
-	var dryRun bool
 	var env []string
 	var index int
 	var noTTY bool
@@ -34,11 +33,6 @@ func newExecCommand(g *globalFlags) *cli.Command {
 				Aliases: []string{"d"},
 				Usage:   "Detached mode: Run command in the background",
 				Sources: cli.EnvVars("INCUS_COMPOSE_EXEC_DETACH"),
-			},
-			&cli.BoolFlag{
-				Name:        "dry-run",
-				Usage:       "Execute command in dry run mode",
-				Destination: &dryRun,
 			},
 			&cli.StringSliceFlag{
 				Name:        "env",
@@ -148,7 +142,7 @@ func newExecCommand(g *globalFlags) *cli.Command {
 			iArgs = append(iArgs, "--")
 			iArgs = append(iArgs, args...)
 
-			if dryRun {
+			if g.DryRun {
 				execPath, err := exec.LookPath("incus")
 				if err != nil {
 					return errors.New("'incus' not found in PATH")
