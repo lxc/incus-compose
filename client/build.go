@@ -42,6 +42,10 @@ type BuildInfo struct {
 	// PreferredBuilder is the container builder binary name or absolute path.
 	// Empty means auto-detect (tries podman, then docker).
 	PreferredBuilder string
+
+	// Quiet discards the builder's progress output; its error output is
+	// replayed when the build fails.
+	Quiet bool
 }
 
 // BuildConfig holds the parameters read from a compose service's build: block.
