@@ -47,6 +47,7 @@ type runArgs struct {
 	NoDeps        bool
 	Detach        bool
 	NoTTY         bool
+	Quiet         bool
 	QuietPull     bool
 	RemoveOrphans bool
 	Build         client.BuildInfo
@@ -91,7 +92,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 	}
 
 	var progress *progressRenderer
-	if !args.Debug {
+	if !args.Debug && !args.Quiet {
 		progress = newProgressRenderer(args.ErrWriter, progressMode(ctx), noColor(ctx), "run")
 		progress.Start(ctx, c)
 		defer progress.Stop(c)
@@ -101,7 +102,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		Services:        []string{args.Service},
 		WithDeps:        !args.NoDeps,
 		IgnoreBuildable: true,
-		Quiet:           args.QuietPull,
+		Quiet:           args.QuietPull || args.Quiet,
 		Pull:            args.Pull,
 		Workers:         args.Workers,
 		Debug:           args.Debug,
@@ -163,7 +164,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		client.OptionTimeout(args.Timeout),
 		client.OptionPullMode(args.Pull),
 	}
-	if args.Build.Mode != client.BuildAuto || args.Build.PreferredBuilder != "" {
+	if args.Build.Mode != client.BuildAuto || args.Build.PreferredBuilder != "" || args.Build.Quiet {
 		opts = append(opts, client.OptionBuild(args.Build))
 	}
 
@@ -445,6 +446,7 @@ func newRunCommand(g *globalFlags) *cli.Command {
 	var noBuild bool
 	var builder string
 	var envFromFiles []string
+	var quietBuild bool
 	var pullPolicy string
 	var noColorFlag bool
 
@@ -597,6 +599,19 @@ func newRunCommand(g *globalFlags) *cli.Command {
 				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_QUIET_PULL"),
 			},
 			&cli.BoolFlag{
+				Name:        "quiet",
+				Aliases:     []string{"q"},
+				Usage:       "Suppress progress output",
+				Destination: &args.Quiet,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_QUIET"),
+			},
+			&cli.BoolFlag{
+				Name:        "quiet-build",
+				Usage:       "Suppress progress output from the build process",
+				Destination: &quietBuild,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_QUIET_BUILD"),
+			},
+			&cli.BoolFlag{
 				Name:        "remove-orphans",
 				Usage:       "Remove containers for services not defined in the Compose file",
 				Destination: &args.RemoveOrphans,
@@ -677,7 +692,7 @@ func newRunCommand(g *globalFlags) *cli.Command {
 
 			args.Service = all[0]
 			args.Command = all[1:]
-			args.Build = client.BuildInfo{Mode: buildMode, PreferredBuilder: builder}
+			args.Build = client.BuildInfo{Mode: buildMode, PreferredBuilder: builder, Quiet: quietBuild}
 			args.Pull = pullMode
 			args.Workers = g.Workers
 			args.Debug = g.Debug
