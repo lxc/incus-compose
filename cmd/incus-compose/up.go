@@ -152,8 +152,30 @@ func newUpCommand() *cli.Command {
 				Usage:   "Remove containers for services not defined in the Compose file",
 				Sources: cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
+			&cli.BoolFlag{
+				Name:    "quiet-pull",
+				Usage:   "Pull without printing progress information",
+				Sources: cli.EnvVars("INCUS_COMPOSE_UP_QUIET_PULL"),
+			},
+			&cli.BoolFlag{
+				Name:  "no-log-prefix",
+				Usage: "Don't print prefix in logs",
+			},
+			&cli.BoolFlag{
+				Name:    "timestamps",
+				Usage:   "Show timestamps in logs",
+				Sources: cli.EnvVars("INCUS_COMPOSE_UP_TIMESTAMPS"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(cmd.StringSlice("scale"))
 			if err != nil {
 				return err
@@ -302,6 +324,7 @@ func newUpCommand() *cli.Command {
 				Services:        cmd.Args().Slice(),
 				WithDeps:        !cmd.Bool("no-deps"),
 				IgnoreBuildable: true,
+				Quiet:           cmd.Bool("quiet-pull"),
 				Pull:            pullMode,
 				Scale:           scale,
 				Workers:         cmd.Root().Int("workers"),
@@ -604,9 +627,11 @@ func newUpCommand() *cli.Command {
 			defer stopNotify()
 
 			_ = logs(logsCtx, c, logsArgs{
-				Instances: projectInstances(ctx, c, p, slices.Sorted(maps.Keys(myResources))...),
-				Follow:    true,
-				Writer:    cmd.Root().Writer,
+				Instances:   projectInstances(ctx, c, p, -1, slices.Sorted(maps.Keys(myResources))...),
+				Follow:      true,
+				NoLogPrefix: cmd.Bool("no-log-prefix"),
+				Timestamps:  cmd.Bool("timestamps"),
+				Writer:      cmd.Root().Writer,
 			})
 
 			// The interrupt that ended the log stream should stop the

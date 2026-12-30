@@ -27,13 +27,26 @@ func newRestartCommand() *cli.Command {
 				Usage:   "Also restart linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_RESTART_WITH_DEPS"),
 			},
+			&cli.BoolFlag{
+				Name:    "no-deps",
+				Usage:   "Don't restart dependent services",
+				Sources: cli.EnvVars("INCUS_COMPOSE_RESTART_NO_DEPS"),
+			},
 			&cli.StringSliceFlag{
 				Name:    "scale",
 				Usage:   "Scale SERVICE to NUM instances (service=num)",
 				Sources: cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "Produce monochrome output",
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("no-color") {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(cmd.StringSlice("scale"))
 			if err != nil {
 				return err
@@ -52,7 +65,7 @@ func newRestartCommand() *cli.Command {
 			defer func() { _ = c.Done() }()
 
 			services := cmd.Args().Slice()
-			withDeps := cmd.Bool("with-deps")
+			withDeps := cmd.Bool("with-deps") && !cmd.Bool("no-deps")
 			timeout := cmd.Duration("timeout")
 			workers := cmd.Root().Int("workers")
 			debug := cmd.Root().Bool("debug")

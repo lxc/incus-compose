@@ -58,6 +58,16 @@ func newPsCommand() *cli.Command {
 				Usage:   "Also list linked services",
 				Sources: cli.EnvVars("INCUS_COMPOSE_PS_WITH_DEPS"),
 			},
+			&cli.StringSliceFlag{
+				Name:    "status",
+				Usage:   "Filter services by status (e.g. running, stopped, paused)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_PS_STATUS"),
+			},
+			&cli.StringSliceFlag{
+				Name:    "filter",
+				Usage:   "Filter output based on conditions provided (e.g. status=running)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_PS_FILTER"),
+			},
 		},
 		Before: readOnly,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -109,13 +119,57 @@ func newPsCommand() *cli.Command {
 
 			entries := []psEntry{}
 
-			// Helper to add entry if it matches filters (-a and default-running)
+			// Parse --filter flags into status filters.
+			statusFilters := map[string]bool{}
+			for _, f := range cmd.StringSlice("filter") {
+				key, val, ok := strings.Cut(f, "=")
+				if ok && key == "status" {
+					statusFilters[strings.ToLower(val)] = true
+				}
+			}
+			for _, s := range cmd.StringSlice("status") {
+				statusFilters[strings.ToLower(s)] = true
+			}
+
+			// Helper to add entry if it matches filters (-a, --status, --filter, and default-running)
 			addIfMatches := func(e psEntry) {
 				// By default omit non-running unless --all. A paused service
 				// still counts, as it does in docker.
 				if !cmd.Bool("all") && e.Status != "Running" && e.Status != "Frozen" {
 					return
 				}
+
+				// Apply explicit status filters when any are given.
+				if len(statusFilters) > 0 {
+					status := strings.ToLower(e.Status)
+					if !statusFilters[status] {
+						// Also match common docker status names.
+						matched := false
+						for filter := range statusFilters {
+							switch filter {
+							case "running":
+								matched = status == "running"
+							case "stopped", "exited":
+								matched = status == "stopped" || status == "exited"
+							case "paused":
+								matched = status == "frozen" || status == "paused"
+							case "restarting":
+								matched = status == "restarting"
+							case "dead":
+								matched = status == "dead" || status == "error"
+							case "created":
+								matched = status == "created" || status == "exists"
+							}
+							if matched {
+								break
+							}
+						}
+						if !matched {
+							return
+						}
+					}
+				}
+
 				entries = append(entries, e)
 			}
 
