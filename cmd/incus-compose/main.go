@@ -701,6 +701,10 @@ func newRootCommand() *cli.Command {
 		newVersionCommand(),
 	}
 
+	for _, name := range unsupportedCommands {
+		commands = append(commands, newUnsupportedCommand(name))
+	}
+
 	// "self-update" is only available if the executable is writeable and the version is not "latest".
 	if version.Current() != "latest" && selfUpdateWritable() {
 		commands = append(commands, newSelfUpdateCommand())
@@ -839,6 +843,8 @@ func newRootCommand() *cli.Command {
 				Value:       4,
 				Destination: &g.Workers,
 			},
+			unsupportedBoolFlag("all-resources"),
+			unsupportedBoolFlag("compatibility"),
 			&cli.BoolFlag{
 				Name:        "allow-remote-mounts",
 				Usage:       `Allow pass-through bind mounts on a remote Incus server`,
@@ -909,7 +915,7 @@ func newRootCommand() *cli.Command {
 			// Commands that don't need an Incus client connection. Before is
 			// called with the root command, so the one being run is the first
 			// of the parsed arguments.
-			noClientCommands := []string{"config", "version", "incus", "completion"}
+			noClientCommands := append([]string{"config", "version", "incus", "completion"}, unsupportedCommands...)
 
 			if slices.Contains(noClientCommands, cmd.Args().First()) {
 				return ctx, nil

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/urfave/cli/v3"
@@ -18,6 +19,8 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 	var builder string
 	var services []string
 	var quiet bool
+	var check bool
+	var printOnly bool
 
 	return &cli.Command{
 		Name:      "build",
@@ -55,8 +58,34 @@ func newBuildCommand(g *globalFlags) *cli.Command {
 				Destination: &quiet,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_BUILD_QUIET"),
 			},
+			&cli.BoolFlag{
+				Name:        "check",
+				Usage:       "Accepted for docker compose compatibility, warns and builds nothing",
+				Destination: &check,
+			},
+			&cli.BoolFlag{
+				Name:        "print",
+				Usage:       "Accepted for docker compose compatibility, warns and builds nothing",
+				Destination: &printOnly,
+			},
+			unsupportedStringFlag("memory", "m"),
+			unsupportedStringFlag("provenance"),
+			unsupportedBoolFlag("push"),
+			unsupportedStringFlag("sbom"),
+			unsupportedStringSliceFlag("ssh"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			// Neither asks for a build, so ignoring them would do what was not asked.
+			for _, f := range []struct {
+				name string
+				set  bool
+			}{{"check", check}, {"print", printOnly}} {
+				if f.set {
+					_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --%s is not supported; nothing was done\n", f.name)
+					return nil
+				}
+			}
+
 			p, c, err := loadProject(ctx, g, client.EnsureProjectWithCreate())
 			if err != nil {
 				return err

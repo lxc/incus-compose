@@ -231,6 +231,16 @@ func newUpCommand(g *globalFlags) *cli.Command {
 				Destination: &f.Args.Timestamps,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_TIMESTAMPS"),
 			},
+			ignoredBoolFlag("yes", "Accepted for docker compose compatibility, up never prompts", "y"),
+			ignoredBoolFlag("renew-anon-volumes", "Accepted for docker compose compatibility, has no effect", "V"),
+			ignoredBoolFlag("wait", "Accepted for docker compose compatibility, up always waits"),
+			unsupportedStringFlag("wait-timeout"),
+			unsupportedBoolFlag("abort-on-container-exit"),
+			unsupportedBoolFlag("abort-on-container-failure"),
+			unsupportedBoolFlag("always-recreate-deps"),
+			unsupportedBoolFlag("attach-dependencies"),
+			unsupportedStringFlag("exit-code-from"),
+			unsupportedBoolFlag("menu"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			scale, err := parseScale(f.Scales)

@@ -116,6 +116,8 @@ func newConfigCommand(g *globalFlags) *cli.Command {
 				Destination: &output,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_CONFIG_OUTPUT"),
 			},
+			unsupportedBoolFlag("lock-image-digests"),
+			unsupportedBoolFlag("resolve-image-digests"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			loadOpts := buildLoadOptions(ctx, g)
