@@ -19,6 +19,10 @@ form.
   rootfs streams to Incus, so a build against a remote server no longer sits
   silent for the whole upload. Builder output renders above the progress block
   instead of tearing it, in `build` and `up` alike. (by @jochumdev)
+- Seeding a directory bind mount (`x-incus-compose.seed: true`) reports progress
+  like an image upload - percent and bytes copied of the total size - on the
+  volume's line while it runs, in `up`, `start` and `restart` alike. (by
+  @jochumdev)
 
 ### Changed
 
