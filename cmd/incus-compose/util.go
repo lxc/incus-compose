@@ -12,6 +12,7 @@ import (
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/project"
+	"github.com/lxc/incus-compose/shared"
 )
 
 // runIncus runs the local incus binary with env on top of the process's own.
@@ -60,6 +61,22 @@ func proxyRemote(flag string) string {
 // exist unless the caller passes client.EnsureProjectWithCreate(), which makes
 // it with the x-incus config.
 func loadProject(ctx context.Context, g *globalFlags, opts ...client.EnsureProjectOption) (*project.Project, *client.Client, error) {
+	p, globalClient, err := loadCompose(ctx, g)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	c, err := ensureProject(globalClient, p, opts...)
+	if err != nil {
+		globalClient.LogError("Getting the incus project", "error", err)
+		return nil, nil, errLogged.Wrap(err)
+	}
+
+	return p, c, nil
+}
+
+// loadCompose connects and loads the compose files, leaving the Incus project alone.
+func loadCompose(ctx context.Context, g *globalFlags) (*project.Project, *client.GlobalClient, error) {
 	globalClient, err := clientFromContext(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -76,18 +93,32 @@ func loadProject(ctx context.Context, g *globalFlags, opts ...client.EnsureProje
 		return nil, nil, errLogged.Wrap(err)
 	}
 
-	opts = append(opts,
+	return p, globalClient, nil
+}
+
+// ensureProject opens the Incus project of p, with the config its compose file asks for.
+func ensureProject(globalClient *client.GlobalClient, p *project.Project, opts ...client.EnsureProjectOption) (*client.Client, error) {
+	return globalClient.EnsureProject(p.Name, append(opts,
 		client.EnsureProjectWithConfig(p.ClientConfig.XIncus),
 		client.EnsureProjectWithNetworkDriver(p.ClientConfig.Network.Driver),
-	)
+	)...)
+}
 
-	c, err := globalClient.EnsureProject(p.Name, opts...)
-	if err != nil {
-		globalClient.LogError("Getting the incus project", "error", err)
-		return nil, nil, errLogged.Wrap(err)
+// adoptStoragePool prefers the pool persisted at up over a detected one, so
+// volumes created under a different --storage-pool are found.
+func adoptStoragePool(g *globalFlags, c *client.Client) {
+	if g.StoragePool != shared.StoragePoolDetect {
+		return
 	}
 
-	return p, c, nil
+	config, err := c.Global().ProjectConfig(c.Project())
+	if err != nil {
+		return
+	}
+
+	if config[storagePoolKey] != "" {
+		c.SetDefaultStoragePool(config[storagePoolKey])
+	}
 }
 
 // serviceInstance resolves a compose service and replica index to its ensured

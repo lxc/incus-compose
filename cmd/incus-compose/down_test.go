@@ -149,6 +149,8 @@ func TestServiceArguments(t *testing.T) {
 
 		var services []string
 		cmd.Before = nil
+		// backup export has a required one.
+		cmd.Flags = nil
 		cmd.Action = func(_ context.Context, c *cli.Command) error {
 			services = c.StringArgs("service")
 			return nil

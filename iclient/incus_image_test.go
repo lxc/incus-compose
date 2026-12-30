@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -552,4 +553,56 @@ func TestIncusCopyImageCancelsSecretToken(t *testing.T) {
 			require.NotEqual(t, http.MethodDelete, r.method)
 		}
 	})
+}
+
+// TestIncusExportUnifiedImage: a unified image comes back as the one file it
+// was uploaded as, and its checksum is the fingerprint.
+func TestIncusExportUnifiedImage(t *testing.T) {
+	skipLocal(t)
+	t.Parallel()
+
+	ctx := t.Context()
+	conn := testConnection(t)
+	project := testProject(t, conn, "iclient-export")
+
+	server, _, err := conn.GetServer(ctx)
+	require.NoError(t, err)
+
+	metadata, err := json.Marshal(api.ImageMetadata{
+		Architecture: server.Environment.Architectures[0],
+		CreationDate: time.Now().Unix(),
+	})
+	require.NoError(t, err)
+
+	tarball := tarOf(t, map[string]string{"metadata.yaml": string(metadata), "rootfs/etc/hostname": "iclient\n"})
+
+	updates, err := conn.CreateImage(ctx, project, api.ImagesPost{}, &ImageCreateArgs{MetaFile: bytes.NewReader(tarball)})
+	require.NoError(t, err)
+	fingerprint := operationFingerprint(t, waitOperation(t, updates))
+
+	require.NoError(t, conn.CreateImageAlias(ctx, project, api.ImageAliasesPost{
+		ImageAliasesEntry: api.ImageAliasesEntry{
+			Name:                 "added",
+			ImageAliasesEntryPut: api.ImageAliasesEntryPut{Target: fingerprint},
+		},
+	}))
+	alias, _, err := conn.GetImageAlias(ctx, project, "added", nil)
+	require.NoError(t, err)
+	require.Equal(t, fingerprint, alias.Target)
+
+	parts := 0
+	err = conn.ExportImage(ctx, project, fingerprint, func(field string, filename string, content io.Reader) error {
+		parts++
+
+		exported, err := io.ReadAll(content)
+		require.NoError(t, err)
+		require.Equal(t, tarball, exported)
+		require.Empty(t, field)
+		require.Equal(t, fingerprint+".tar", filename)
+		require.Equal(t, fingerprint, fmt.Sprintf("%x", sha256.Sum256(exported)))
+
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, parts)
 }

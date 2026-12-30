@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -34,13 +37,14 @@ const (
 func newBackupCommand(g *globalFlags) *cli.Command {
 	return &cli.Command{
 		Name:     "backup",
-		Usage:    "Snapshot project data volumes into a backup project",
+		Usage:    "Snapshot project data volumes into a backup project, or move them as files",
 		Category: "extensions",
 		Commands: []*cli.Command{
 			newBackupCreateCommand(g),
 			newBackupListCommand(g),
 			newBackupVerifyCommand(g),
 			newBackupRestoreCommand(g),
+			newBackupExportCommand(g),
 			newBackupDeleteCommand(g),
 		},
 	}
@@ -79,8 +83,8 @@ func resolveBackupConfig(pool string, p *project.Project, c *client.Client) clie
 // backupClient opens the project a compose project's backups live in. It
 // does not create it: only backup create may, and the rest have nothing to say
 // about a project that has never been backed up.
-func backupClient(c *client.Client) (*client.Client, error) {
-	bc, err := c.Global().EnsureProject(c.Project() + backupProjectSuffix)
+func backupClient(gc *client.GlobalClient, project string) (*client.Client, error) {
+	bc, err := gc.EnsureProject(project + backupProjectSuffix)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +202,237 @@ func pickBackupManifestByName(manifests []backupManifest, name string) (backupMa
 	return matched[0], nil
 }
 
+// backupCreateArgs holds the backupCreate() options.
+type backupCreateArgs struct {
+	Services []string
+	Live     bool
+
+	// Config names the run; its timestamp is set here.
+	Config  client.BackupConfig
+	Workers int
+	Debug   bool
+	Writer  io.Writer
+
+	// Progress is an outer command's renderer; nil starts one of its own.
+	Progress *progressRenderer
+
+	// Recorded, when set, runs once the backup is complete, while the services
+	// start again. The backup's lock is held for as long as it takes.
+	Recorded func(bc *client.Client, m backupManifest) error
+}
+
+// backupCreate takes a backup and returns its manifest, which has no timestamp
+// when there was no volume to back up. A failing Recorded still returns it.
+func backupCreate(ctx context.Context, p *project.Project, c *client.Client, args backupCreateArgs) (backupManifest, error) {
+	args.Config.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+
+	bc, err := c.Global().EnsureProject(
+		c.Project()+backupProjectSuffix,
+		client.EnsureProjectWithCreate(),
+		client.EnsureProjectWithConfig(map[string]string{"restricted": "false"}),
+	)
+	if err != nil {
+		c.LogError("Ensuring the backup project", "project", c.Project()+backupProjectSuffix, "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+	err = bc.Open()
+	if err != nil {
+		c.LogError("Opening the backup client", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+	defer func() { _ = bc.Done() }()
+
+	bMVol, err := client.BackupManifestVolume(ctx, bc, args.Config)
+	if err != nil {
+		c.LogError("Opening the backup manifest volume", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	sc, err := bMVol.SFTP(ctx)
+	if err != nil {
+		c.LogError("Opening an SFTP client", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	lock, err := client.BackupLock(ctx, bc, sc, args.Config, 1*time.Minute, "metadata.lock")
+	if err != nil {
+		c.LogError("Failed to lock metadata", "error", err)
+		c.WarnError(sc.Close, "Failed to close the metadata lock sFTP connection")
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+	defer func() {
+		c.WarnError(lock.Unlock, "Failed to release the metadata lock")
+		c.WarnError(sc.Close, "Failed to close the metadata lock sFTP connection")
+	}()
+
+	if args.Config.Name != "" {
+		manifests, err := readBackupManifests(ctx, bc, args.Config)
+		if err != nil {
+			c.LogError("Reading the backup manifests", "error", err)
+			return backupManifest{}, errLogged.Wrap(err)
+		}
+
+		for _, m := range manifests {
+			if m.Name == args.Config.Name {
+				err = fmt.Errorf("backup named %q already exists", args.Config.Name)
+				c.LogError("Validating backup name", "name", args.Config.Name, "error", err)
+				return backupManifest{}, errLogged.Wrap(err)
+			}
+		}
+	}
+
+	resources, err := p.Resources(ctx, c)
+	if err != nil {
+		c.LogError("Getting project resources", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	myResources := filterResources(p, resources, filterResourcesArgs{
+		OnlyServices: args.Services,
+		IncludeKinds: []client.Kind{client.KindStorageVolume},
+	})
+
+	// A seeded bind mount is a copy of a host directory, which is its source.
+	for service, res := range myResources {
+		res = slices.DeleteFunc(slices.Clone(res), func(r client.Resource) bool {
+			v, ok := r.(*client.StorageVolume)
+
+			return ok && v.Config.HostPath != ""
+		})
+
+		myResources[service] = res
+		if len(res) == 0 {
+			delete(myResources, service)
+		}
+	}
+
+	if len(myResources) == 0 {
+		c.LogWarn("No volumes to backup found")
+		return backupManifest{}, nil
+	}
+
+	progress := args.Progress
+	if progress == nil && !args.Debug {
+		progress = newProgressRenderer(args.Writer, progressMode(ctx), noColor(ctx), "backup")
+		progress.StartGlobal(ctx, c.Global())
+		defer progress.StopGlobal(c.Global())
+	}
+
+	startClient := c.Clone()
+
+	restart := func() {}
+	if !args.Live {
+		restart = sync.OnceFunc(func() {
+			err := start(ctx, p, startClient, startArgs{
+				Services: args.Services,
+				Timeout:  2 * time.Minute,
+				Workers:  args.Workers,
+				Debug:    args.Debug,
+				Writer:   args.Writer,
+				Progress: progress,
+			})
+			if err != nil {
+				c.LogWarn("Restarting services after backup", "error", err)
+			}
+		})
+
+		// Deferred so a backup that fails does not leave the services stopped.
+		defer restart()
+
+		err = stop(ctx, p, c.Clone(), stopArgs{
+			Services: args.Services,
+			NoDeps:   true,
+			Timeout:  2 * time.Minute,
+			Workers:  args.Workers,
+			Debug:    args.Debug,
+			Writer:   args.Writer,
+			Reverse:  true,
+			Progress: progress,
+		})
+		if err != nil {
+			c.LogError("Stopping services for backup", "error", err)
+			return backupManifest{}, err
+		}
+	}
+
+	if progress != nil {
+		progress.Attach(c)
+	}
+
+	order, err := p.ServiceOrder(false)
+	if err != nil {
+		c.LogError("Getting the service dependency order", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	stack := client.NewStack(c, client.StackWorkers(args.Workers))
+	stack.AddOrdered(order, myResources)
+
+	c.LogDebug("Ensure", "resources", stack.All())
+
+	before := c.Resources()
+
+	err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure)
+	if err != nil {
+		c.LogError("Ensuring resources", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	// Volumes an instance carries are named by the instance, not the compose file.
+	stack.Add(discoveredResources(before, c.Resources(), nil)...)
+
+	ensuredFilter := func(r client.Resource) bool { return r.IsEnsured() }
+
+	err = stack.ForActionF(client.ActionBackup, ensuredFilter).Run(ctx, client.ActionBackup, client.OptionBackup(bc, args.Config))
+	if err != nil {
+		c.LogError("Backing up resources", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	m := backupManifest{
+		Name:      args.Config.Name,
+		Timestamp: args.Config.Timestamp,
+		Volumes:   []client.BackupVolume{},
+	}
+	for _, res := range myResources {
+		for _, r := range res {
+			if r.Kind() != client.KindStorageVolume {
+				continue
+			}
+
+			v, ok := r.(*client.StorageVolume)
+			if !ok {
+				continue
+			}
+
+			m.Volumes = append(m.Volumes, v.BackupEntry(args.Config, bc.IncusProject()))
+		}
+	}
+
+	data, err := json.MarshalIndent(&m, "", "  ")
+	if err != nil {
+		c.LogError("Failed to marshal the backup manifest", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	err = client.BackupWriteManifest(ctx, bc, args.Config, data)
+	if err != nil {
+		c.LogError("Failed to write the backup manifest", "error", err)
+		return backupManifest{}, errLogged.Wrap(err)
+	}
+
+	if args.Recorded == nil {
+		return m, nil
+	}
+
+	wg := sync.WaitGroup{}
+	wg.Go(restart)
+	err = args.Recorded(bc, m)
+	wg.Wait()
+
+	return m, err
+}
+
 func newBackupCreateCommand(g *globalFlags) *cli.Command {
 	var backupName string
 	var live bool
@@ -242,187 +477,18 @@ func newBackupCreateCommand(g *globalFlags) *cli.Command {
 			if backupName != "" {
 				backupConfig.Name = backupName
 			}
-			backupConfig.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+			adoptStoragePool(g, c)
 
-			bc, err := c.Global().EnsureProject(
-				c.Project()+backupProjectSuffix,
-				client.EnsureProjectWithCreate(),
-				client.EnsureProjectWithConfig(map[string]string{"restricted": "false"}),
-			)
-			if err != nil {
-				c.LogError("Ensuring the backup project", "project", c.Project()+backupProjectSuffix, "error", err)
-				return errLogged.Wrap(err)
-			}
-			err = bc.Open()
-			if err != nil {
-				c.LogError("Opening the backup client", "error", err)
-				return errLogged.Wrap(err)
-			}
-			defer func() { _ = bc.Done() }()
-
-			bMVol, err := client.BackupManifestVolume(ctx, bc, backupConfig)
-			if err != nil {
-				c.LogError("Opening the backup manifest volume", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			sc, err := bMVol.SFTP(ctx)
-			if err != nil {
-				c.LogError("Opening an SFTP client", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			lock, err := client.BackupLock(ctx, bc, sc, backupConfig, 1*time.Minute, "metadata.lock")
-			if err != nil {
-				c.LogError("Failed to lock metadata", "error", err)
-				c.WarnError(sc.Close, "Failed to close the metadata lock sFTP connection")
-				return errLogged.Wrap(err)
-			}
-			defer func() {
-				c.WarnError(lock.Unlock, "Failed to release the metadata lock")
-				c.WarnError(sc.Close, "Failed to close the metadata lock sFTP connection")
-			}()
-
-			if backupConfig.Name != "" {
-				manifests, err := readBackupManifests(ctx, bc, backupConfig)
-				if err != nil {
-					c.LogError("Reading the backup manifests", "error", err)
-					return errLogged.Wrap(err)
-				}
-
-				for _, m := range manifests {
-					if m.Name == backupConfig.Name {
-						err = fmt.Errorf("backup named %q already exists", backupConfig.Name)
-						c.LogError("Validating backup name", "name", backupConfig.Name, "error", err)
-						return errLogged.Wrap(err)
-					}
-				}
-			}
-
-			resources, err := p.Resources(ctx, c)
-			if err != nil {
-				c.LogError("Getting project resources", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			myResources := filterResources(p, resources, filterResourcesArgs{
-				OnlyServices: services,
-				IncludeKinds: []client.Kind{client.KindStorageVolume},
+			_, err = backupCreate(ctx, p, c, backupCreateArgs{
+				Services: services,
+				Live:     live,
+				Config:   backupConfig,
+				Workers:  g.Workers,
+				Debug:    g.Debug,
+				Writer:   cmd.Root().ErrWriter,
 			})
 
-			if len(myResources) == 0 {
-				c.LogWarn("No volumes to backup found")
-				return nil
-			}
-
-			var progress *progressRenderer
-			if !g.Debug {
-				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor(ctx), "backup")
-				progress.StartGlobal(ctx, c.Global())
-				defer progress.StopGlobal(c.Global())
-			}
-
-			startClient := c.Clone()
-
-			if !live {
-				// Deferred so a backup that fails does not leave the services stopped.
-				defer func() {
-					err := start(ctx, p, startClient, startArgs{
-						Services: services,
-						Timeout:  2 * time.Minute,
-						Workers:  g.Workers,
-						Debug:    g.Debug,
-						Writer:   cmd.Root().ErrWriter,
-						Progress: progress,
-					})
-					if err != nil {
-						c.LogWarn("Restarting services after backup", "error", err)
-					}
-				}()
-
-				err = stop(ctx, p, c.Clone(), stopArgs{
-					Services: services,
-					NoDeps:   true,
-					Timeout:  2 * time.Minute,
-					Workers:  g.Workers,
-					Debug:    g.Debug,
-					Writer:   cmd.Root().ErrWriter,
-					Reverse:  true,
-					Progress: progress,
-				})
-				if err != nil {
-					c.LogError("Stopping services for backup", "error", err)
-					return err
-				}
-			}
-
-			if progress != nil {
-				progress.Attach(c)
-			}
-
-			order, err := p.ServiceOrder(false)
-			if err != nil {
-				c.LogError("Getting the service dependency order", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			stack := client.NewStack(c, client.StackWorkers(g.Workers))
-			stack.AddOrdered(order, myResources)
-
-			c.LogDebug("Ensure", "resources", stack.All())
-
-			before := c.Resources()
-
-			err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure)
-			if err != nil {
-				c.LogError("Ensuring resources", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			// Volumes an instance carries are named by the instance, not the compose file.
-			stack.Add(discoveredResources(before, c.Resources(), nil)...)
-
-			ensuredFilter := func(r client.Resource) bool { return r.IsEnsured() }
-
-			err = stack.ForActionF(client.ActionBackup, ensuredFilter).Run(ctx, client.ActionBackup, client.OptionBackup(bc, backupConfig))
-			if err != nil {
-				c.LogError("Backing up resources", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			m := backupManifest{
-				Name:      backupConfig.Name,
-				Timestamp: backupConfig.Timestamp,
-				Volumes:   []client.BackupVolume{},
-			}
-			for _, res := range myResources {
-				for _, r := range res {
-					if r.Kind() != client.KindStorageVolume {
-						continue
-					}
-
-					v, ok := r.(*client.StorageVolume)
-					if !ok {
-						continue
-					}
-
-					m.Volumes = append(m.Volumes, v.BackupEntry(backupConfig, bc.IncusProject()))
-				}
-			}
-
-			data, err := json.MarshalIndent(&m, "", "  ")
-			if err != nil {
-				c.LogError("Failed to marshal the backup manifest", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			err = client.BackupWriteManifest(ctx, bc, backupConfig, data)
-			if err != nil {
-				c.LogError("Failed to write the backup manifest", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			return nil
+			return err
 		},
 	}
 }

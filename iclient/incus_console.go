@@ -14,7 +14,12 @@ import (
 // instance, which is what `incus console --show-log` prints. The caller closes
 // it.
 func (c *Connection) GetInstanceConsoleLog(ctx context.Context, project string, name string) (io.ReadCloser, error) {
-	return c.doRaw(ctx, project, http.MethodGet, incusInstancePath(name, "/console"), nil)
+	resp, err := c.doRaw(ctx, project, http.MethodGet, incusInstancePath(name, "/console"), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return resp.Body, nil
 }
 
 // ConsoleInstance attaches to an instance's console and copies it to
