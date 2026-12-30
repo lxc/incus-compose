@@ -106,7 +106,7 @@ func TestLogFormatterNoColor(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	formatter := newLogFormatter(&buf, true)
+	formatter := newLogFormatter(&buf, true, false, false)
 
 	formatter.registerService("web")
 	formatter.registerService("database")
@@ -124,7 +124,7 @@ func TestLogFormatterColor(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	formatter := newLogFormatter(&buf, false)
+	formatter := newLogFormatter(&buf, false, false, false)
 
 	formatter.write(logResource{name: "web"}, []byte("hello\n"))
 	formatter.flush()
@@ -147,12 +147,12 @@ func TestProjectInstances(t *testing.T) {
 		},
 	})
 
-	all := projectInstances(t.Context(), c, p)
+	all := projectInstances(t.Context(), c, p, -1)
 	require.Len(t, all, 2)
 	assert.Equal(t, "db-1", all[0].Name())
 	assert.Equal(t, "web-1", all[1].Name())
 
-	onlyWeb := projectInstances(t.Context(), c, p, "web")
+	onlyWeb := projectInstances(t.Context(), c, p, -1, "web")
 	require.Len(t, onlyWeb, 1)
 	assert.Equal(t, "web-1", onlyWeb[0].Name())
 }

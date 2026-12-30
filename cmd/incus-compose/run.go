@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/compose-spec/compose-go/v2/format"
 	"github.com/compose-spec/compose-go/v2/types"
 	shellquote "github.com/kballard/go-shellquote"
@@ -29,29 +31,31 @@ const DefaultSleepImage = defaultSleepImage
 
 // runArgs holds the run() options, mirroring the run command's flags.
 type runArgs struct {
-	Service      string
-	Command      []string
-	Entrypoint   string
-	Env          []string
-	Labels       []string
-	Volumes      []string
-	Publish      []string
-	ServicePorts bool
-	User         string
-	Group        string
-	Workdir      string
-	Name         string
-	Remove       bool
-	NoDeps       bool
-	Detach       bool
-	NoTTY        bool
-	Build        client.BuildInfo
-	Pull         client.PullMode
-	Timeout      time.Duration
-	Workers      int
-	Debug        bool
-	Writer       io.Writer
-	ErrWriter    io.Writer
+	Service       string
+	Command       []string
+	Entrypoint    string
+	Env           []string
+	Labels        []string
+	Volumes       []string
+	Publish       []string
+	ServicePorts  bool
+	User          string
+	Group         string
+	Workdir       string
+	Name          string
+	Remove        bool
+	NoDeps        bool
+	Detach        bool
+	NoTTY         bool
+	QuietPull     bool
+	RemoveOrphans bool
+	Build         client.BuildInfo
+	Pull          client.PullMode
+	Timeout       time.Duration
+	Workers       int
+	Debug         bool
+	Writer        io.Writer
+	ErrWriter     io.Writer
 }
 
 // run creates a one-off instance from a service and executes the command in it.
@@ -97,6 +101,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		Services:        []string{args.Service},
 		WithDeps:        !args.NoDeps,
 		IgnoreBuildable: true,
+		Quiet:           args.QuietPull,
 		Pull:            args.Pull,
 		Workers:         args.Workers,
 		Debug:           args.Debug,
@@ -176,6 +181,25 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 	if err != nil {
 		c.LogError("Starting resources", "error", err)
 		return errLogged.Wrap(err)
+	}
+
+	if args.RemoveOrphans {
+		allResources, err := p.Resources(ctx, c, project.ResourcesNoPlacement())
+		if err != nil {
+			c.LogError("Getting project resources for orphans", "error", err)
+			return errLogged.Wrap(err)
+		}
+
+		orphans, err := findOrphanInstances(ctx, c, allResources)
+		if err != nil {
+			c.LogWarn("Listing orphaned instances", "error", err)
+		} else if len(orphans) > 0 {
+			err = removeOrphanInstances(ctx, c, orphans, args.Workers, args.Timeout)
+			if err != nil {
+				c.LogError("Removing orphaned instances", "error", err)
+				return errLogged.Wrap(err)
+			}
+		}
 	}
 
 	instance, image, err := oneOffResources(myResources[args.Service], args.Name)
@@ -420,7 +444,9 @@ func newRunCommand(g *globalFlags) *cli.Command {
 	var build bool
 	var noBuild bool
 	var builder string
+	var envFromFiles []string
 	var pullPolicy string
+	var noColorFlag bool
 
 	nthArg := 1
 
@@ -450,6 +476,12 @@ func newRunCommand(g *globalFlags) *cli.Command {
 				Usage:       "Set environment variables (KEY=VALUE). May be specified multiple times.",
 				Destination: &args.Env,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_ENV"),
+			},
+			&cli.StringSliceFlag{
+				Name:        "env-from-file",
+				Usage:       "Set environment variables from file. May be specified multiple times.",
+				Destination: &envFromFiles,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_ENV_FROM_FILE"),
 			},
 			&cli.StringSliceFlag{
 				Name:        "label",
@@ -558,10 +590,31 @@ func newRunCommand(g *globalFlags) *cli.Command {
 				Destination: &args.Timeout,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_TIMEOUT"),
 			},
+			&cli.BoolFlag{
+				Name:        "quiet-pull",
+				Usage:       "Pull without printing progress information",
+				Destination: &args.QuietPull,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RUN_QUIET_PULL"),
+			},
+			&cli.BoolFlag{
+				Name:        "remove-orphans",
+				Usage:       "Remove containers for services not defined in the Compose file",
+				Destination: &args.RemoveOrphans,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		// Everything after SERVICE is the command, not our flags.
 		StopOnNthArg: &nthArg,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			all := cmd.Args().Slice()
 			if len(all) < 1 {
 				return fmt.Errorf("usage: %s SERVICE [COMMAND] [ARGS...]", cmd.Name)
@@ -604,6 +657,22 @@ func newRunCommand(g *globalFlags) *cli.Command {
 
 			if args.Name == "" {
 				args.Name = all[0] + "-run-" + strings.ToLower(shared.RandString(8))
+			}
+
+			for _, f := range envFromFiles {
+				data, err := os.ReadFile(f)
+				if err != nil {
+					return fmt.Errorf("reading --env-from-file %q: %w", f, err)
+				}
+
+				vars, err := dotenv.Parse(bytes.NewReader(data))
+				if err != nil {
+					return fmt.Errorf("parsing --env-from-file %q: %w", f, err)
+				}
+
+				for _, k := range slices.Sorted(maps.Keys(vars)) {
+					args.Env = append(args.Env, k+"="+vars[k])
+				}
 			}
 
 			args.Service = all[0]

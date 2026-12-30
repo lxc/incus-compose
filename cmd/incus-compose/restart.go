@@ -13,6 +13,8 @@ func newRestartCommand(g *globalFlags) *cli.Command {
 	var withDeps bool
 	var scales []string
 	var services []string
+	var noDeps bool
+	var noColorFlag bool
 
 	return &cli.Command{
 		Name:      "restart",
@@ -37,14 +39,29 @@ func newRestartCommand(g *globalFlags) *cli.Command {
 				Destination: &withDeps,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_RESTART_WITH_DEPS"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-deps",
+				Usage:       "Don't restart dependent services",
+				Destination: &noDeps,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_RESTART_NO_DEPS"),
+			},
 			&cli.StringSliceFlag{
 				Name:        "scale",
 				Usage:       "Scale SERVICE to NUM instances (service=num)",
 				Destination: &scales,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(scales)
 			if err != nil {
 				return err
@@ -62,6 +79,7 @@ func newRestartCommand(g *globalFlags) *cli.Command {
 			}
 			defer func() { _ = c.Done() }()
 
+			withDeps = withDeps && !noDeps
 			workers := g.Workers
 			debug := g.Debug
 			writer := cmd.Root().ErrWriter

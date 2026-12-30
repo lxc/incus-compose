@@ -343,6 +343,7 @@ func newDownCommand(g *globalFlags) *cli.Command {
 	var noDNS bool
 	var externalHealthd bool
 	var scales []string
+	var noColorFlag bool
 
 	return &cli.Command{
 		Name:      "down",
@@ -433,8 +434,17 @@ func newDownCommand(g *globalFlags) *cli.Command {
 				Destination: &args.RemoveOrphans,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(scales)
 			if err != nil {
 				return err

@@ -21,6 +21,7 @@ type pullArgs struct {
 	WithDeps           bool
 	IgnoreBuildable    bool
 	IgnorePullFailures bool
+	Quiet              bool
 
 	Pull     client.PullMode
 	Scale    map[string]int
@@ -36,7 +37,7 @@ func pull(ctx context.Context, p *project.Project, c *client.Client, args pullAr
 
 	if args.Progress != nil {
 		args.Progress.Attach(c)
-	} else if !args.Debug {
+	} else if !args.Debug && !args.Quiet {
 		progress := newProgressRenderer(args.Writer, progressMode(ctx), noColor, "pull")
 		progress.Start(ctx, c)
 		defer progress.Stop(c)
@@ -208,6 +209,13 @@ func newPullCommand(g *globalFlags) *cli.Command {
 				Value:       "always",
 				Destination: &policy,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_PULL_POLICY"),
+			},
+			&cli.BoolFlag{
+				Name:        "quiet",
+				Aliases:     []string{"q"},
+				Usage:       "Pull without printing progress information",
+				Destination: &args.Quiet,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_PULL_QUIET"),
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {

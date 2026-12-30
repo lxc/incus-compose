@@ -59,6 +59,10 @@ func newUpCommand(g *globalFlags) *cli.Command {
 	var allowLocalStorage bool
 	var removeOrphans bool
 	var services []string
+	var noColorFlag bool
+	var quietPull bool
+	var noLogPrefix bool
+	var timestamps bool
 
 	return &cli.Command{
 		Name:      "up",
@@ -216,8 +220,34 @@ func newUpCommand(g *globalFlags) *cli.Command {
 				Destination: &removeOrphans,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
+			&cli.BoolFlag{
+				Name:        "quiet-pull",
+				Usage:       "Pull without printing progress information",
+				Destination: &quietPull,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_QUIET_PULL"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-log-prefix",
+				Usage:       "Don't print prefix in logs",
+				Destination: &noLogPrefix,
+			},
+			&cli.BoolFlag{
+				Name:        "timestamps",
+				Usage:       "Show timestamps in logs",
+				Destination: &timestamps,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_UP_TIMESTAMPS"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(scales)
 			if err != nil {
 				return err
@@ -365,6 +395,7 @@ func newUpCommand(g *globalFlags) *cli.Command {
 				Services:        services,
 				WithDeps:        !noDeps,
 				IgnoreBuildable: true,
+				Quiet:           quietPull,
 				Pull:            pullMode,
 				Scale:           scale,
 				Workers:         g.Workers,
@@ -667,9 +698,11 @@ func newUpCommand(g *globalFlags) *cli.Command {
 			defer stopNotify()
 
 			_ = logs(logsCtx, c, logsArgs{
-				Instances: projectInstances(ctx, c, p, slices.Sorted(maps.Keys(myResources))...),
-				Follow:    true,
-				Writer:    cmd.Root().Writer,
+				Instances:   projectInstances(ctx, c, p, -1, slices.Sorted(maps.Keys(myResources))...),
+				Follow:      true,
+				NoLogPrefix: noLogPrefix,
+				Timestamps:  timestamps,
+				Writer:      cmd.Root().Writer,
 			})
 
 			// The interrupt that ended the log stream should stop the

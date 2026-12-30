@@ -167,6 +167,7 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 func newStartCommand(g *globalFlags) *cli.Command {
 	var args startArgs
 	var scales []string
+	var noColorFlag bool
 
 	return &cli.Command{
 		Name:      "start",
@@ -197,8 +198,17 @@ func newStartCommand(g *globalFlags) *cli.Command {
 				Destination: &scales,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(scales)
 			if err != nil {
 				return err

@@ -99,6 +99,7 @@ func pause(ctx context.Context, p *project.Project, c *client.Client, action cli
 // and thaw a service's instances.
 func newPauseCommand(g *globalFlags, action client.Action) *cli.Command {
 	var args pauseArgs
+	var noColorFlag bool
 
 	name, usage := "pause", "Pause running services"
 	if action == client.ActionUnpause {
@@ -121,8 +122,17 @@ func newPauseCommand(g *globalFlags, action client.Action) *cli.Command {
 				Destination: &args.WithDeps,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_" + strings.ToUpper(name) + "_WITH_DEPS"),
 			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			p, c, err := loadProject(ctx, g)
 			if err != nil {
 				return err

@@ -134,6 +134,8 @@ func newStopCommand(g *globalFlags, name, usage string) *cli.Command {
 	var withDeps bool
 	var scales []string
 	var services []string
+	var removeOrphans bool
+	var noColorFlag bool
 
 	var kill bool
 
@@ -183,8 +185,24 @@ func newStopCommand(g *globalFlags, name, usage string) *cli.Command {
 				Destination: &scales,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_SCALE"),
 			},
+			&cli.BoolFlag{
+				Name:        "remove-orphans",
+				Usage:       "Remove containers for services not defined in the Compose file",
+				Destination: &removeOrphans,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_REMOVE_ORPHANS"),
+				Hidden:      !kill,
+			},
+			&cli.BoolFlag{
+				Name:        "no-color",
+				Usage:       "Produce monochrome output",
+				Destination: &noColorFlag,
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if noColorFlag {
+				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
 			scale, err := parseScale(scales)
 			if err != nil {
 				return err
@@ -223,7 +241,31 @@ func newStopCommand(g *globalFlags, name, usage string) *cli.Command {
 				args.Timeout = timeout
 			}
 
-			return stop(ctx, p, c, args)
+			err = stop(ctx, p, c, args)
+			if err != nil {
+				return err
+			}
+
+			if removeOrphans {
+				resources, err := p.Resources(ctx, c, project.ResourcesScale(args.Scale), project.ResourcesNoPlacement())
+				if err != nil {
+					c.LogError("Getting project resources", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				orphans, err := findOrphanInstances(ctx, c, resources)
+				if err != nil {
+					c.LogWarn("Listing orphaned instances", "error", err)
+				} else if len(orphans) > 0 {
+					err = removeOrphanInstances(ctx, c, orphans, g.Workers, timeout)
+					if err != nil {
+						c.LogError("Removing orphaned instances", "error", err)
+						return errLogged.Wrap(err)
+					}
+				}
+			}
+
+			return nil
 		},
 	}
 }

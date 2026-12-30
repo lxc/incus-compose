@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strconv"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -17,6 +20,7 @@ func newTopCommand(g *globalFlags) *cli.Command {
 	var columns string
 	var format string
 	var refresh int
+	var dryRun bool
 
 	return &cli.Command{
 		Name:     "top",
@@ -41,6 +45,11 @@ func newTopCommand(g *globalFlags) *cli.Command {
 				Usage:       "Refresh delay in seconds, 10 at the lowest",
 				Destination: &refresh,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_TOP_REFRESH"),
+			},
+			&cli.BoolFlag{
+				Name:        "dry-run",
+				Usage:       "Print the incus command instead of running it",
+				Destination: &dryRun,
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -69,6 +78,16 @@ func newTopCommand(g *globalFlags) *cli.Command {
 
 			if refresh > 0 {
 				iArgs = append(iArgs, "--refresh", strconv.Itoa(refresh))
+			}
+
+			if dryRun {
+				execPath, err := exec.LookPath("incus")
+				if err != nil {
+					return errors.New("'incus' not found in PATH")
+				}
+
+				_, err = fmt.Fprintf(cmd.Root().Writer, "%s %s", execPath, strings.Join(iArgs, " "))
+				return err
 			}
 
 			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(g.Remote), []string{"INCUS_PROJECT=" + client.SanitizeProjectName(p.Name)}, iArgs...)
