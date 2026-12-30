@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,10 @@ import (
 	"strings"
 
 	"github.com/lxc/incus/v7/shared/util"
+	"github.com/mattn/go-isatty"
+	"github.com/mattn/go-runewidth"
 	"github.com/urfave/cli/v3"
+	"golang.org/x/term"
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/iclient"
@@ -28,6 +32,8 @@ func newPsCommand(g *globalFlags) *cli.Command {
 	var services []string
 	var statuses []string
 	var filters []string
+	var orphans bool
+	var noTrunc bool
 
 	return &cli.Command{
 		Name:      "ps",
@@ -86,6 +92,18 @@ func newPsCommand(g *globalFlags) *cli.Command {
 				Usage:       "Filter output based on conditions provided (e.g. status=running)",
 				Destination: &filters,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_PS_FILTER"),
+			},
+			&cli.BoolFlag{
+				Name:        "orphans",
+				Usage:       "Include orphaned services (instances not defined in the Compose file)",
+				Destination: &orphans,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_PS_ORPHANS"),
+			},
+			&cli.BoolFlag{
+				Name:        "no-trunc",
+				Usage:       "Don't truncate output to the terminal width",
+				Destination: &noTrunc,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_PS_NO_TRUNC"),
 			},
 		},
 		Before: readOnly,
@@ -150,12 +168,14 @@ func newPsCommand(g *globalFlags) *cli.Command {
 				statusFilters[strings.ToLower(s)] = true
 			}
 
-			// Helper to add entry if it matches filters (-a, --status, --filter, and default-running)
-			addIfMatches := func(e psEntry) {
+			// Helper to add entry if it matches filters (-a, --status, --filter, and default-running).
+			// Reports whether the entry was added, so --services only lists
+			// services with a visible instance.
+			addIfMatches := func(e psEntry) bool {
 				// By default omit non-running unless --all. A paused service
 				// still counts, as it does in docker.
 				if !all && e.Status != "Running" && e.Status != "Frozen" {
-					return
+					return false
 				}
 
 				// Apply explicit status filters when any are given.
@@ -184,12 +204,13 @@ func newPsCommand(g *globalFlags) *cli.Command {
 							}
 						}
 						if !matched {
-							return
+							return false
 						}
 					}
 				}
 
 				entries = append(entries, e)
+				return true
 			}
 
 			seenServices := map[string]struct{}{}
@@ -253,13 +274,15 @@ func newPsCommand(g *globalFlags) *cli.Command {
 					}
 				}
 
-				addIfMatches(entry)
-				if onlyNames {
+				if addIfMatches(entry) && onlyNames {
 					seenServices[entry.Service] = struct{}{}
 				}
 			}
 
-			// Include orphaned instances (instances present in the Incus project but not defined in compose).
+			// Collect the project's instances outside the declared resources:
+			// one-offs and true orphans. One-offs stay visible and name their
+			// service; true orphans are hidden unless --orphans asks for them,
+			// as in docker compose ps.
 			func() {
 				incus, err := c.Connection()
 				if err != nil {
@@ -277,6 +300,7 @@ func newPsCommand(g *globalFlags) *cli.Command {
 					Name    string
 					Status  string
 					Service string
+					Image   string
 					Devices map[string]map[string]string
 				}
 				orphanMap := map[string]instMinimal{}
@@ -300,7 +324,10 @@ func newPsCommand(g *globalFlags) *cli.Command {
 						service = inst.Config[project.ServiceLabelKey]
 					}
 
-					orphanMap[name] = instMinimal{Name: name, Status: status, Service: service, Devices: inst.Devices}
+					orphanMap[name] = instMinimal{
+						Name: name, Status: status, Service: service,
+						Image: inst.Config["user.image_alias"], Devices: inst.Devices,
+					}
 				}
 
 				// Remove instances that are present in stack
@@ -316,6 +343,10 @@ func newPsCommand(g *globalFlags) *cli.Command {
 
 				// Add orphans to entries
 				for _, o := range orphanMap {
+					if o.Service == "<orphan>" && !orphans {
+						continue
+					}
+
 					name := "<orphan>"
 					if o.Service != "<orphan>" {
 						name = o.Name
@@ -325,7 +356,7 @@ func newPsCommand(g *globalFlags) *cli.Command {
 						Service:   o.Service,
 						Name:      name,
 						IncusName: o.Name,
-						Image:     "",
+						Image:     o.Image,
 						Status:    o.Status,
 						Addresses: []string{},
 						Ports:     psPorts(o.Devices),
@@ -390,6 +421,19 @@ func newPsCommand(g *globalFlags) *cli.Command {
 						strings.Join(e.Ports, ", "),
 					})
 				}
+
+				// Docker compose ps ellipsizes long cells to the terminal
+				// width; --no-trunc disables it, and piped output is never
+				// truncated.
+				if !noTrunc {
+					f, ok := w.(*os.File)
+					if ok && isatty.IsTerminal(f.Fd()) {
+						width, _, err := term.GetSize(int(f.Fd()))
+						if err == nil && width > 0 {
+							data = fitTableWidth(width, format, header, data, noColor(ctx))
+						}
+					}
+				}
 				return renderTable(w, format, header, data, noColor(ctx))
 			case "json":
 				enc := json.NewEncoder(w)
@@ -401,4 +445,72 @@ func newPsCommand(g *globalFlags) *cli.Command {
 			}
 		},
 	}
+}
+
+// fitTableWidth ellipsizes cells so the rendered table fits width columns,
+// shrinking the widest columns first and never below their header width. The
+// frame overhead is measured from a real render instead of guessed, so
+// borders, padding and merging are accounted for exactly; it stays constant
+// while the cells shrink. Data that already fits is returned unchanged.
+func fitTableWidth(width int, format string, header []string, data [][]string, noColor bool) [][]string {
+	floors := make([]int, len(header))
+	widths := make([]int, len(header))
+	for i, h := range header {
+		floors[i] = runewidth.StringWidth(h)
+		widths[i] = floors[i]
+	}
+	total := 0
+	for _, row := range data {
+		for i, cell := range row {
+			if n := runewidth.StringWidth(cell); n > widths[i] {
+				widths[i] = n
+			}
+		}
+	}
+	for _, n := range widths {
+		total += n
+	}
+
+	var buf bytes.Buffer
+	if err := renderTable(&buf, format, header, data, noColor); err != nil {
+		return data
+	}
+	rendered := 0
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if n := runewidth.StringWidth(line); n > rendered {
+			rendered = n
+		}
+	}
+	if rendered <= width {
+		return data
+	}
+
+	budget := width - (rendered - total)
+	for {
+		sum, widest := 0, -1
+		for i, n := range widths {
+			sum += n
+			if n > floors[i] && (widest == -1 || n > widths[widest]) {
+				widest = i
+			}
+		}
+		if sum <= budget || widest == -1 {
+			break
+		}
+		widths[widest]--
+	}
+
+	out := make([][]string, len(data))
+	tail := "…"
+	if noColor {
+		// noColor output stays pure ASCII, as the table symbols do.
+		tail = "..."
+	}
+	for r, row := range data {
+		out[r] = make([]string, len(row))
+		for i, cell := range row {
+			out[r][i] = runewidth.Truncate(cell, widths[i], tail)
+		}
+	}
+	return out
 }

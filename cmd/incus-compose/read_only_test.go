@@ -103,7 +103,7 @@ volumes:
 		args    []string
 		wantErr string
 	}{
-		{args: []string{"ps", "--all"}},
+		{args: []string{"ps", "--all", "--orphans"}},
 		{args: []string{"list"}},
 		{args: []string{"ls", "--all"}},
 		{args: []string{"logs"}},
