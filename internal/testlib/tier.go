@@ -2,6 +2,9 @@ package testlib
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -82,4 +85,40 @@ func SkipLocalStorageCluster(t *testing.T) {
 	if !remote {
 		t.Skip("cluster with member-local storage: multi-replica stacks only deploy via up")
 	}
+}
+
+// SkipNoSourceDateEpoch skips a test that expects an unchanged build to keep its
+// digest: Podman before 5.6.0 and Buildah before 1.41.0 cannot. An empty builder
+// means the one `up` picks.
+func SkipNoSourceDateEpoch(t *testing.T, builder string) {
+	t.Helper()
+
+	if builder == "" {
+		builder = os.Getenv("INCUS_COMPOSE_UP_BUILDER")
+	}
+
+	candidates := []string{builder}
+	if builder == "" {
+		candidates = []string{"buildah", "podman", "docker"}
+	}
+
+	for _, name := range candidates {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+
+		if filepath.Base(path) == "docker" {
+			return
+		}
+
+		out, err := exec.CommandContext(t.Context(), path, "build", "--help").Output() //nolint:gosec
+		if err != nil || !strings.Contains(string(out), "--source-date-epoch") {
+			t.Skipf("%s has no --source-date-epoch: needs Podman 5.6.0 or Buildah 1.41.0", path)
+		}
+
+		return
+	}
+
+	t.Skipf("no container builder found, tried %s", strings.Join(candidates, ", "))
 }

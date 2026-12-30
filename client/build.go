@@ -221,7 +221,7 @@ func archPlatform(arch string) string {
 
 // buildArtifacts holds the outputs of any container builder (internal or external).
 type buildArtifacts struct {
-	// Fingerprint is the OCI digest reported by a standard builder, empty for custom builders.
+	// Fingerprint is the image ID reported by a standard builder, empty for custom builders.
 	Fingerprint string
 
 	// Rootfs is a seekable reader to the rootfs tar stream. Closing it removes temporary files.
