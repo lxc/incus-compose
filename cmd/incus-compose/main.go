@@ -68,7 +68,7 @@ var errDryRun = errors.New("dry-run is not supported for this command")
 
 // dryRunPassthroughCommands shell out to the incus CLI and honor --dry-run by
 // printing the command instead of running it.
-var dryRunPassthroughCommands = []string{"cp", "events", "exec", "incus", "port-forward", "top"}
+var dryRunPassthroughCommands = []string{"cp", "events", "exec", "incus", "port-forward", "rm", "top"}
 
 // errExitCode carries a one-off's own status out to main, which is what `run`
 // exists to report.
@@ -634,6 +634,7 @@ func newRootCommand() *cli.Command {
 	commands := []*cli.Command{
 		newUpCommand(),
 		newDownCommand(),
+		newRmCommand(),
 		newBuildCommand(),
 		newStartCommand(),
 		newStopCommand("stop", "Stop running services"),
