@@ -43,6 +43,13 @@ form.
   @jochumdev)
 - `build --quiet/-q` suppresses the builder's progress output; a failed build
   still prints the builder's error output. (by @jochumdev)
+- `ps --orphans` lists instances not defined in the Compose file; such true
+  orphans are now hidden by default, as in docker compose ps. One-offs keep
+  showing and naming their service, and both now print their image. (by
+  @jochumdev)
+- `ps` ellipsizes long cells to the terminal width, as docker compose ps
+  does; `--no-trunc` disables it, and piped output is never truncated. (by
+  @jochumdev)
 
 ### Changed
 
@@ -73,6 +80,9 @@ form.
   `oci.dns.nameservers`; previously the `oci.` prefix was dropped along with
   `volatile.` and `image.`, so a static nameserver set for cluster hostname
   resolution was lost on every `up`. (by @jochumdev)
+- `ps --services` only lists services with a visible instance; previously a
+  service whose instances were all filtered out (stopped, without `--all`)
+  still appeared. (by @jochumdev)
 - Proxy devices under `x-incus-compose.devices` work again: since v1.5.0 `up`
   failed on them with `bad host port range 0-0`. (by @tallica)
 - `nat: true` works with an IPv6 `host_ip`, and on a port listed after one
