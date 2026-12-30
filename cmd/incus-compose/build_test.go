@@ -171,7 +171,7 @@ ENV PATH=/opt/bin:/usr/bin
 func TestE2EUpBuildRecreatesOnUpload(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)
-	skipIfNoBuilder(t)
+	testlib.SkipNoSourceDateEpoch(t, "")
 	t.Parallel()
 
 	ctx := t.Context()
@@ -291,9 +291,7 @@ func TestE2EUpQuietBuildWithoutBuildFlag(t *testing.T) {
 func TestE2EUpBuildCopyChmodRecreatesOnUpload(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)
-	if _, err := exec.LookPath("podman"); err != nil {
-		t.Skip("podman not found")
-	}
+	testlib.SkipNoSourceDateEpoch(t, "podman")
 	t.Parallel()
 
 	ctx := t.Context()

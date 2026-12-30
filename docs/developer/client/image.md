@@ -88,10 +88,11 @@ that somebody else built.
 
 Only the import holds the lock, so a slow build holds up nobody.
 
-The hash is the digest the builder reports, or a SHA-256 over architecture,
+The hash is the image ID the builder reports, or a SHA-256 over architecture,
 config and root filesystem for a custom builder. It is kept in
 `user.incus-compose.build-hash`. `SOURCE_DATE_EPOCH` keeps the timestamps
-stable, so the same input gives the same hash.
+stable, so the same input gives the same hash. Podman before 5.6.0 and Buildah
+before 1.41.0 cannot do that, so their builds are always imported again.
 
 A build can only target an architecture the connected server runs, because that
 server has to import it. `no_cache: true` builds straight into the project.

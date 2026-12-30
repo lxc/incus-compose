@@ -3,9 +3,12 @@
 incus-compose builds the services that have a `build:` block and imports the
 result into Incus as an image.
 
-A Dockerfile build needs `buildah`, `podman` or `docker` on the machine that
-runs incus-compose. A [`nix2container`](#built-in-nix2container-builder) build
-needs only `nix`.
+**Builds run on the client, not on the Incus server.** The client is the machine
+you run incus-compose on. It needs the build context and the builder, and it
+uploads the finished image to the server. The server needs no builder.
+
+A Dockerfile build needs `buildah`, `podman` or `docker` on the client. A
+[`nix2container`](#built-in-nix2container-builder) build needs only `nix`.
 
 ```yaml
 services:
@@ -168,7 +171,7 @@ flowchart TD
 
 An instance is created from an image, so replacing the image leaves the running
 instance on the old one. Standard Docker, Podman, and Buildah builds compare the
-OCI digest reported by the builder. Custom builders compare a hash of the rootfs
+image ID reported by the builder. Custom builders compare a hash of the rootfs
 tar and OCI config. A matching fingerprint skips the upload and leaves instances
 alone. An upload replaces the image and recreates the instances of every service
 using it - including a service that only _consumes_ an image another service
@@ -177,9 +180,15 @@ builds.
 For standard builders, incus-compose uses the existing `SOURCE_DATE_EPOCH` or
 the newest build-input file mtime when it is unset. An empty context falls back
 to `315532800` (1980-01-01). Podman and Buildah also receive
-`--source-date-epoch` and `--rewrite-timestamp`, keeping the OCI digest stable.
+`--source-date-epoch` and `--rewrite-timestamp`, keeping the image ID stable.
 Timestamps older than the epoch are preserved; newer generated timestamps are
 clamped to it.
+
+These flags need Podman 5.6.0 or Buildah 1.41.0 on the client. From those
+versions on, a build whose result does not change is never uploaded again and
+recreates nothing. Older versions, such as Podman 5.4 in Debian 13, still build,
+but report a new image ID every time: each `up --build` uploads the image again
+and recreates the services using it.
 
 For example:
 
