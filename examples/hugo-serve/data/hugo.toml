@@ -1,0 +1,2 @@
+title = "Hugo serve"
+disableKinds = ["section", "taxonomy", "term", "rss", "sitemap"]

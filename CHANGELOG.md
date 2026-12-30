@@ -47,6 +47,14 @@ form.
   prompting for confirmation unless `-f`, stopping running instances first with
   `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
   docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
+- New `watch` command and `up --watch/-w` support all `develop.watch` actions,
+  filters and replicas. File-backed configs, secrets and seeded files are
+  watched too: file changes restart and rehash consumers, while directory seed
+  volumes are ensured and restarted with backoff and without restarting the
+  consumer. `up --quiet-build` suppresses builder progress. (by @jochumdev)
+- Bind mounts accept `x-incus-compose.sync: true`, an alternative to `seed` that
+  makes the volume a mirror of the source directory: `up`, `start` and `watch`
+  also delete everything that is not in the source. (by @jochumdev)
 
 ### Changed
 

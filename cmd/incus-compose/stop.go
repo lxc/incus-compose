@@ -26,13 +26,15 @@ type stopArgs struct {
 	Force   bool
 	Timeout time.Duration
 	// Scale holds the invocation's --scale overrides. The surplus replicas of
-	// the services it names are deleted, all others are kept.
-	Scale    map[string]int
-	Workers  int
-	Debug    bool
-	Writer   io.Writer
-	Reverse  bool
-	Progress *progressRenderer
+	// the services it names are deleted, unless KeepSurplus is set. All others
+	// are kept.
+	Scale       map[string]int
+	KeepSurplus bool
+	Workers     int
+	Debug       bool
+	Writer      io.Writer
+	Reverse     bool
+	Progress    *progressRenderer
 }
 
 // stop stops the project's running services.
@@ -60,7 +62,7 @@ func stop(ctx context.Context, p *project.Project, c *client.Client, args stopAr
 
 	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale), project.ResourcesNoPlacement()}
 	// Only a --scale for a service may remove its replicas, and no name means all.
-	if len(args.Scale) > 0 {
+	if len(args.Scale) > 0 && !args.KeepSurplus {
 		resourceOpts = append(resourceOpts, project.ResourcesRemoveSurplus(slices.Collect(maps.Keys(args.Scale))...))
 	}
 

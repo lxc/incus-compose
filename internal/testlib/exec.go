@@ -86,8 +86,30 @@ func Exec(ctx context.Context, t *testing.T, cwd string, env []string, name stri
 func ExecStderr(ctx context.Context, t *testing.T, cwd string, env []string, name string, args ...string) (string, string, error) {
 	t.Helper()
 
-	var out, stderr bytes.Buffer
+	cmd, out, stderr := execCommand(ctx, t, cwd, env, name, args...)
+	err := cmd.Run()
 
+	// Carried on the error rather than logged, so a command that failed says why
+	// wherever its error is reported, and one that worked says nothing at all.
+	if err != nil && stderr.Len() > 0 {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	return out.String(), stderr.String(), err
+}
+
+func startExec(ctx context.Context, t *testing.T, cwd string, env []string, name string, args ...string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer, error) {
+	t.Helper()
+
+	cmd, out, stderr := execCommand(ctx, t, cwd, env, name, args...)
+	err := cmd.Start()
+	return cmd, out, stderr, err
+}
+
+func execCommand(ctx context.Context, t *testing.T, cwd string, env []string, name string, args ...string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+
+	var out, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...) // nolint:gosec
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), env...)
@@ -110,13 +132,5 @@ func ExecStderr(ctx context.Context, t *testing.T, cwd string, env []string, nam
 		slog.Log(ctx, shared.LevelTrace, "Running", "cwd", cwd, "cmd", line, "env", redactedEnv)
 	}
 
-	err := cmd.Run()
-
-	// Carried on the error rather than logged, so a command that failed says why
-	// wherever its error is reported, and one that worked says nothing at all.
-	if err != nil && stderr.Len() > 0 {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-
-	return out.String(), stderr.String(), err
+	return cmd, &out, &stderr
 }

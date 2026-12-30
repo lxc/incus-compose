@@ -331,6 +331,17 @@ func (r *Instance) ConfigChanged() bool {
 	return ok && hash != r.Config.ConfigHash
 }
 
+// StampConfigHash records the desired service hash after its files were applied.
+func (r *Instance) StampConfigHash(ctx context.Context) error {
+	if r.Config.ConfigHash == "" {
+		return nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.patchConfig(ctx, map[string]string{ConfigHashKey: r.Config.ConfigHash})
+}
+
 // clearState forgets the fetched instance.
 func (r *Instance) clearState() {
 	r.state.Store(&InstanceState{})
@@ -1290,7 +1301,7 @@ func (r *Instance) Start(ctx context.Context, opts ...Option) error {
 				Text:    fmt.Sprintf("Running post_start [%d/%d]", i+1, len(r.Config.PostRun)),
 			})
 
-			err := r.execPostRun(startCtx, hook)
+			err := r.execPostRun(startCtx, hook, io.Discard, io.Discard)
 			if err != nil {
 				return r.client.hookAfter(ctx, action, r, options, fmt.Errorf("service %q post_start[%d] failed: %w", r.Config.ServiceName, i, err))
 			}
@@ -1318,7 +1329,15 @@ func (r *Instance) Start(ctx context.Context, opts ...Option) error {
 	return r.client.hookAfter(ctx, action, r, options, nil)
 }
 
-func (r *Instance) execPostRun(ctx context.Context, hook PostRunHook) error {
+// ExecPostRun runs a post-start command and reports output and non-zero exits.
+func (r *Instance) ExecPostRun(ctx context.Context, hook PostRunHook, stdout, stderr io.Writer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.execPostRun(ctx, hook, stdout, stderr)
+}
+
+func (r *Instance) execPostRun(ctx context.Context, hook PostRunHook, stdout, stderr io.Writer) error {
 	conn, err := r.client.Connection()
 	if err != nil {
 		return err
@@ -1328,7 +1347,7 @@ func (r *Instance) execPostRun(ctx context.Context, hook PostRunHook) error {
 		return errors.New("command is empty")
 	}
 
-	var stdout, stderr bytes.Buffer
+	var stdoutTail, stderrTail bytes.Buffer
 	post := incusApi.InstanceExecPost{
 		Command:     hook.Command,
 		Cwd:         hook.WorkingDir,
@@ -1373,15 +1392,15 @@ func (r *Instance) execPostRun(ctx context.Context, hook PostRunHook) error {
 	}
 
 	updates, err := conn.ExecInstance(ctx, r.client.incusProject, r.IncusName(), post, &iclient.InstanceExecArgs{
-		Stdout: &stdout,
-		Stderr: &stderr,
+		Stdout: io.MultiWriter(&stdoutTail, stdout),
+		Stderr: io.MultiWriter(&stderrTail, stderr),
 	})
 	if err != nil {
 		return err
 	}
 
 	op, err := iclient.WaitOperation(ctx, updates)
-	tail := strings.TrimSpace(stdout.String() + "\n" + stderr.String())
+	tail := strings.TrimSpace(stdoutTail.String() + "\n" + stderrTail.String())
 	tail = strings.TrimSpace(tail)
 	if err != nil {
 		return err

@@ -394,3 +394,20 @@ func TestClientLock(t *testing.T) {
 	require.NotNil(t, releaseDirect)
 	releaseDirect()
 }
+
+func TestClientDetach(t *testing.T) {
+	t.Parallel()
+
+	parent := NewOfflineClient(t.Context(), "parent")
+	clone := parent.Clone()
+	require.Len(t, parent.clones, 1)
+
+	called := false
+	parent.hookDone = func(err error) error {
+		called = true
+		return err
+	}
+	require.NoError(t, parent.Detach(clone))
+	assert.Empty(t, parent.clones)
+	assert.False(t, called, "detaching must not fire the parent's done hook")
+}
