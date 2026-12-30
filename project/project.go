@@ -77,6 +77,9 @@ type LoadOptions struct {
 	// WarningFunc is called with schema-valid attributes the runtime does not
 	// honor. Nil disables detection.
 	WarningFunc func([]loader.UnsupportedAttribute)
+
+	// ComposeOptions adjusts how compose-go loads the files.
+	ComposeOptions func(*loader.Options)
 }
 
 // LoadOption is a functional option for LoadProject.
@@ -166,6 +169,13 @@ func LoadRemote(remote string) LoadOption {
 func LoadWarningFunc(fn func([]loader.UnsupportedAttribute)) LoadOption {
 	return func(o *LoadOptions) {
 		o.WarningFunc = fn
+	}
+}
+
+// LoadComposeOptions adjusts how compose-go loads the files.
+func LoadComposeOptions(fn func(*loader.Options)) LoadOption {
+	return func(o *LoadOptions) {
+		o.ComposeOptions = fn
 	}
 }
 
@@ -898,6 +908,10 @@ func buildProjectOptions(options LoadOptions, extraOpts ...cli.ProjectOptionsFn)
 
 	if len(options.Profiles) > 0 {
 		projectOptions = append(projectOptions, cli.WithProfiles(options.Profiles))
+	}
+
+	if options.ComposeOptions != nil {
+		projectOptions = append(projectOptions, cli.WithLoadOptions(options.ComposeOptions))
 	}
 
 	// Add any extra options (e.g., WithoutEnvironmentResolution)
