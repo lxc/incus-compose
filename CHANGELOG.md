@@ -37,6 +37,9 @@ form.
   @jochumdev)
 - `ps` ellipsizes long cells to the terminal width, as docker compose ps does;
   `--no-trunc` disables it, and piped output is never truncated. (by @jochumdev)
+- `run --quiet/-q` suppresses progress output, as docker compose run does; the
+  command's own output and the detach-mode instance name still print.
+  `run --quiet-build` suppresses the builder's progress output. (by @jochumdev)
 
 ### Changed
 
