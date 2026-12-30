@@ -166,9 +166,9 @@ ENV PATH=/opt/bin:/usr/bin
 	assert.Contains(t, stdout, "HOME=/root")
 }
 
-// TestE2EUpBuildRecreates pins that --build recreates the instances whose image
-// it rebuilt, and leaves every other service running as it was.
-func TestE2EUpBuildRecreates(t *testing.T) {
+// TestE2EUpBuildRecreatesOnUpload pins that --build leaves instances alone
+// when nothing is uploaded and recreates only services whose image was uploaded.
+func TestE2EUpBuildRecreatesOnUpload(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
@@ -206,16 +206,102 @@ RUN echo "built by incus-compose"
 
 		return inst.Config["volatile.uuid"]
 	}
+	fingerprint := func() string {
+		alias, _, err := conn.GetImageAlias(ctx, c.IncusProject(), "local/app:latest", nil)
+		require.NoError(t, err)
+
+		return alias.Target
+	}
 
 	app, plain := uuid("app-1"), uuid("plain-1")
+	image := fingerprint()
 	require.NotEmpty(t, app)
 	require.NotEmpty(t, plain)
+	require.NotEmpty(t, image)
 
 	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--build")
 	require.NoError(t, err)
 
-	require.NotEqual(t, app, uuid("app-1"), "--build must recreate the service it rebuilt")
-	require.Equal(t, plain, uuid("plain-1"), "--build must leave a service it did not rebuild alone")
+	require.Equal(t, app, uuid("app-1"), "an unchanged build must not recreate the service")
+	require.Equal(t, plain, uuid("plain-1"), "--build must leave an unrelated service alone")
+	require.Equal(t, image, fingerprint(), "an unchanged build must not replace the image")
+
+	dockerfile := filepath.Join(dir, "Dockerfile")
+	err = os.WriteFile(dockerfile, []byte(`FROM docker.io/alpine:latest
+RUN echo "built by incus-compose"
+RUN echo "changed by incus-compose" > /changed
+`), 0o644)
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--build")
+	require.NoError(t, err)
+
+	require.NotEqual(t, app, uuid("app-1"), "--build must recreate the service whose image changed")
+	require.Equal(t, plain, uuid("plain-1"), "--build must leave an unrelated service alone")
+	require.NotEqual(t, image, fingerprint(), "a changed build must replace the image")
+}
+
+func TestE2EUpBuildCopyChmodRecreatesOnUpload(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	if _, err := exec.LookPath("podman"); err != nil {
+		t.Skip("podman not found")
+	}
+	t.Parallel()
+
+	ctx := t.Context()
+	pn := fmt.Sprintf("%s-%x", strings.ToLower(t.Name()), time.Now().UnixNano())
+	imageName := "localhost/" + pn + ":latest"
+	incusName := "local/" + pn + ":latest"
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"Dockerfile": "FROM docker.io/alpine:latest\nCOPY --chmod=0755 start.py /start.py\n",
+		"start.py":   "print(\"one\")\n",
+		"compose.yaml": fmt.Sprintf(`services:
+  app:
+    image: %s
+    build:
+      context: .
+`, imageName),
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--builder", "podman")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	uuid := func() string {
+		inst, _, err := conn.GetInstance(ctx, c.IncusProject(), "app-1", nil)
+		require.NoError(t, err)
+
+		return inst.Config["volatile.uuid"]
+	}
+	fingerprint := func() string {
+		alias, _, err := conn.GetImageAlias(ctx, c.IncusProject(), incusName, nil)
+		require.NoError(t, err)
+
+		return alias.Target
+	}
+
+	app, image := uuid(), fingerprint()
+	require.NotEmpty(t, app)
+	require.NotEmpty(t, image)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--builder", "podman", "--build")
+	require.NoError(t, err)
+	require.Equal(t, app, uuid(), "an unchanged COPY --chmod build must not recreate the instance")
+	require.Equal(t, image, fingerprint(), "an unchanged COPY --chmod build must keep the OCI digest")
+
+	err = os.WriteFile(filepath.Join(dir, "start.py"), []byte("print(\"two\")\n"), 0o644)
+	require.NoError(t, err)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--no-start", "--no-healthd", "--builder", "podman", "--build")
+	require.NoError(t, err)
+	require.NotEqual(t, app, uuid(), "changed input must recreate the instance")
+	require.NotEqual(t, image, fingerprint(), "changed input must change the OCI digest")
 }
 
 func TestBuildCommandWithNoBuildServices(t *testing.T) {
