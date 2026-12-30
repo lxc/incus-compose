@@ -211,10 +211,6 @@ func newPortForwardCommand() *cli.Command {
 				Value:   0,
 				Sources: cli.EnvVars("INCUS_COMPOSE_PORT_FORWARD_INDEX"),
 			},
-			&cli.BoolFlag{
-				Name:  "dry-run",
-				Usage: "Print the incus command instead of running it",
-			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			args := cmd.Args().Slice()

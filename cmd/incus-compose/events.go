@@ -42,13 +42,26 @@ func newEventsCommand() *cli.Command {
 				Usage:   "Output events as a stream of json objects, short for --format=json",
 				Sources: cli.EnvVars("INCUS_COMPOSE_EVENTS_JSON"),
 			},
-			&cli.BoolFlag{
-				Name:  "dry-run",
-				Usage: "Print the incus command instead of running it",
+			&cli.StringFlag{
+				Name:    "since",
+				Usage:   "Show events since timestamp (accepted but not implemented)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_EVENTS_SINCE"),
+			},
+			&cli.StringFlag{
+				Name:    "until",
+				Usage:   "Stream events until timestamp (accepted but not implemented)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_EVENTS_UNTIL"),
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			globalClient := client.New(ctx)
+
+			if cmd.IsSet("since") {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --since is not supported and will be ignored\n")
+			}
+			if cmd.IsSet("until") {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --until is not supported and will be ignored\n")
+			}
 
 			if cmd.Args().Len() > 0 {
 				globalClient.LogError("events reports the whole project; incus monitor cannot filter by service",
