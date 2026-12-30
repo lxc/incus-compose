@@ -66,7 +66,10 @@ func newScaleCommand() *cli.Command {
 				return err
 			}
 
-			args := newUpArgs(ctx, cmd)
+			args, err := newUpArgs(ctx, cmd)
+			if err != nil {
+				return err
+			}
 			args.Services = slices.Sorted(maps.Keys(scale))
 			args.Scale = scale
 			args.Pull = "policy"
