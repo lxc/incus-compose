@@ -201,3 +201,72 @@ func TestE2ECpDryRun(t *testing.T) {
 		})
 	}
 }
+
+// TestE2ECpAll pins which instances --all reaches: the replicas and what `run`
+// created, on a push only.
+func TestE2ECpAll(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+	testlib.SkipLocalStorageCluster(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `services:
+  web:
+    image: docker.io/alpine:edge
+    x-incus:
+      oci.entrypoint: sh
+  other:
+    image: docker.io/alpine:edge
+    x-incus:
+      oci.entrypoint: sh
+`,
+		"push.txt": "pushed by cp\n",
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	run := func(args ...string) string {
+		stdout, err := testlib.RunCompose(ctx, t, pn, "", nil, append([]string{"-f", compose}, args...)...)
+		require.NoError(t, err, args)
+		return stdout
+	}
+
+	run("up", "--detach", "--no-healthd", "--no-dns", "--scale", "web=3")
+	run("run", "--detach", "--name", "job", "--user", "1000:1001", "web", "sleep", "infinity")
+
+	push := filepath.Join(dir, "push.txt")
+
+	commands := func(args ...string) []string {
+		var got []string
+		for line := range strings.Lines(run(append([]string{"cp", "--dry-run"}, args...)...)) {
+			_, cmdLine, ok := strings.Cut(strings.TrimSpace(line), " ")
+			require.True(t, ok, "unexpected output: %q", line)
+			got = append(got, cmdLine)
+		}
+		return got
+	}
+
+	assert.Equal(t, []string{
+		"file push --recursive --uid 0 --gid 0 ./f web-1/f",
+		"file push --recursive --uid 0 --gid 0 ./f web-2/f",
+		"file push --recursive --uid 0 --gid 0 ./f web-3/f",
+		"file push --recursive --uid 1000 --gid 1001 ./f job/f",
+	}, commands("--all", "./f", "web:/f"))
+	assert.Equal(t, []string{"file push --recursive --uid 0 --gid 0 ./f web-2/f"}, commands("--all", "--index", "1", "./f", "web:/f"), "--index wins")
+	assert.Equal(t, []string{"file pull --recursive web-1/f ./f"}, commands("--all", "web:/f", "./f"), "a pull reads from one instance")
+
+	// Also pins that --index above did not delete the replicas the file does not have.
+	run("cp", "--all", push, "web:/tmp/push.txt")
+	for _, name := range []string{"web-1", "web-2", "web-3", "job"} {
+		assert.Equal(t, "pushed by cp", strings.TrimSpace(run("incus", "exec", name, "--", "cat", "/tmp/push.txt")), name)
+	}
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "incus", "exec", "other-1", "--", "cat", "/tmp/push.txt")
+	require.Error(t, err, "another service must not get the file")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "cp", "--all", "-", "web:/tmp/stdin.txt")
+	require.ErrorContains(t, err, "Standard input can only be copied to one instance")
+}
