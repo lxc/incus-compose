@@ -35,6 +35,15 @@ func newUpCommand() *cli.Command {
 				Usage: "Recreate containers by deleting them first",
 			},
 			&cli.BoolFlag{
+				Name:  "force-recreate",
+				Usage: "Like --recreate, but leave networks and sidecars alone",
+			},
+			&cli.BoolFlag{
+				Name:    "no-recreate",
+				Usage:   "Don't recreate existing containers, even if their config or image changed",
+				Sources: cli.EnvVars("INCUS_COMPOSE_UP_NO_RECREATE"),
+			},
+			&cli.BoolFlag{
 				Name:    "no-start",
 				Usage:   "Don't start containers after creating (implies --detach)",
 				Sources: cli.EnvVars("INCUS_COMPOSE_UP_NO_START"),
@@ -183,6 +192,16 @@ func newUpCommand() *cli.Command {
 				Usage:   "Show timestamps in logs",
 				Sources: cli.EnvVars("INCUS_COMPOSE_UP_TIMESTAMPS"),
 			},
+			&cli.StringSliceFlag{
+				Name:    "attach",
+				Usage:   "Only stream the logs of the given services. May be specified multiple times.",
+				Sources: cli.EnvVars("INCUS_COMPOSE_UP_ATTACH"),
+			},
+			&cli.StringSliceFlag{
+				Name:    "no-attach",
+				Usage:   "Don't stream the logs of the given services. May be specified multiple times.",
+				Sources: cli.EnvVars("INCUS_COMPOSE_UP_NO_ATTACH"),
+			},
 			ignoredBoolFlag("yes", "Accepted for docker compose compatibility, up never prompts", "y"),
 			ignoredBoolFlag("renew-anon-volumes", "Accepted for docker compose compatibility, has no effect", "V"),
 			ignoredBoolFlag("wait", "Accepted for docker compose compatibility, up always waits"),
@@ -200,7 +219,10 @@ func newUpCommand() *cli.Command {
 				return err
 			}
 
-			args := newUpArgs(ctx, cmd)
+			args, err := newUpArgs(ctx, cmd)
+			if err != nil {
+				return err
+			}
 			args.Scale = scale
 			if args.Watch && args.Detach {
 				return errors.New("--detach is incompatible with --watch")
@@ -217,6 +239,8 @@ type upArgs struct {
 	Services          []string
 	LoadOptions       []project.LoadOption
 	Recreate          bool
+	ForceRecreate     bool
+	NoRecreate        bool
 	NoStart           bool
 	Timeout           time.Duration
 	DependencyTimeout time.Duration
@@ -242,6 +266,8 @@ type upArgs struct {
 	QuietBuild        bool
 	NoLogPrefix       bool
 	Timestamps        bool
+	Attach            []string
+	NoAttach          []string
 	Watch             bool
 	// BuildDeveloped rebuilds the services that have a develop section, like docker
 	// compose watch does and up --watch does not.
@@ -253,7 +279,11 @@ type upArgs struct {
 	ErrWriter      io.Writer
 }
 
-func newUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
+func newUpArgs(ctx context.Context, cmd *cli.Command) (upArgs, error) {
+	if cmd.Bool("no-recreate") && (cmd.Bool("recreate") || cmd.Bool("force-recreate")) {
+		return upArgs{}, errors.New("--no-recreate is incompatible with --recreate and --force-recreate")
+	}
+
 	build := client.BuildAuto
 	if cmd.Bool("build") {
 		build = client.BuildForce
@@ -265,6 +295,8 @@ func newUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
 		Services:          cmd.Args().Slice(),
 		LoadOptions:       buildLoadOptions(ctx, cmd),
 		Recreate:          cmd.Bool("recreate"),
+		ForceRecreate:     cmd.Bool("force-recreate"),
+		NoRecreate:        cmd.Bool("no-recreate"),
 		NoStart:           cmd.Bool("no-start"),
 		Timeout:           cmd.Duration("timeout"),
 		DependencyTimeout: cmd.Duration("dependency-timeout"),
@@ -289,13 +321,15 @@ func newUpArgs(ctx context.Context, cmd *cli.Command) upArgs {
 		QuietBuild:        cmd.Bool("quiet-build"),
 		NoLogPrefix:       cmd.Bool("no-log-prefix"),
 		Timestamps:        cmd.Bool("timestamps"),
+		Attach:            cmd.StringSlice("attach"),
+		NoAttach:          cmd.StringSlice("no-attach"),
 		Watch:             cmd.Bool("watch"),
 		Debug:             cmd.Root().Bool("debug"),
 		Trace:             cmd.Root().Bool("trace"),
 		Workers:           cmd.Root().Int("workers"),
 		Writer:            cmd.Root().Writer,
 		ErrWriter:         cmd.Root().ErrWriter,
-	}
+	}, nil
 }
 
 func parsePullMode(value string) client.PullMode {
@@ -349,7 +383,7 @@ func up(ctx context.Context, args upArgs) error {
 		return errLogged.Wrap(err)
 	}
 
-	for _, s := range slices.Concat(args.Services, slices.Sorted(maps.Keys(args.Scale))) {
+	for _, s := range slices.Concat(args.Services, args.Attach, args.NoAttach, slices.Sorted(maps.Keys(args.Scale))) {
 		_, ok := p.Services[s]
 		if !ok {
 			err := client.ErrNotFound.WithKindName(client.KindInstance, s)
@@ -467,7 +501,7 @@ func up(ctx context.Context, args upArgs) error {
 		runOptions = append(runOptions, client.OptionExternalHealthd())
 	}
 
-	recreate := args.Recreate
+	recreate := args.Recreate || args.ForceRecreate
 
 	scale := args.Scale
 	filterArgs := filterResourcesArgs{
@@ -505,6 +539,10 @@ func up(ctx context.Context, args upArgs) error {
 	}
 
 	downServices, downNoDeps := args.Services, args.NoDeps
+	// A down that names its services keeps the networks and the sidecars on them.
+	if !args.Recreate && len(downServices) == 0 {
+		downServices = p.ServiceNames()
+	}
 
 	if recreate {
 		err = down(ctx, p, rc, downArgs{
@@ -725,7 +763,7 @@ func up(ctx context.Context, args upArgs) error {
 	// it, `pull` included (#271). An image override is preserved unless
 	// a forced build actually reuploaded its service image.
 	stale, dropOverrides := staleInstances(myResources, forced)
-	if len(stale) > 0 {
+	if len(stale) > 0 && !args.NoRecreate {
 		c.LogDebug("Recreating outdated instances", "instances", stale)
 
 		myResources, stack, err = recreateStaleInstances(ctx, p, c, recreateStaleArgs{
@@ -801,7 +839,7 @@ func up(ctx context.Context, args upArgs) error {
 		drifted := map[string]bool{}
 		for service, resources := range myResources {
 			for _, inst := range watchInstances(resources, service) {
-				if !inst.IsEnsured() || inst.ConfigChanged() {
+				if !inst.IsEnsured() || (inst.ConfigChanged() && !args.NoRecreate) {
 					drifted[service] = true
 				}
 			}
@@ -835,8 +873,18 @@ func up(ctx context.Context, args upArgs) error {
 	logsCtx, stopNotify := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopNotify()
 
+	attached := slices.DeleteFunc(slices.Sorted(maps.Keys(myResources)), func(s string) bool {
+		return slices.Contains(args.NoAttach, s) || (len(args.Attach) > 0 && !slices.Contains(args.Attach, s))
+	})
+
+	// projectInstances takes no services as all of them.
+	var instances []*client.Instance
+	if len(attached) > 0 {
+		instances = projectInstances(ctx, c, p, -1, attached...)
+	}
+
 	_ = logs(logsCtx, c, logsArgs{
-		Instances:   projectInstances(ctx, c, p, -1, slices.Sorted(maps.Keys(myResources))...),
+		Instances:   instances,
 		Follow:      true,
 		NoLogPrefix: args.NoLogPrefix,
 		Timestamps:  args.Timestamps,

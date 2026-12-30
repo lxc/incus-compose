@@ -70,6 +70,10 @@ form.
 - New `scale SERVICE=REPLICAS...` command sets the replica count of services
   without touching unrelated ones; `--no-deps` leaves linked services alone. (by
   @jochumdev)
+- New `create` command, an `up` that starts nothing. (by @jochumdev)
+- More Docker Compose compatible flags: `up --force-recreate` (keeps networks
+  and sidecars, unlike `--recreate`), `--no-recreate`, `--attach` and
+  `--no-attach`. (by @jochumdev)
 - The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
   `config` are accepted; the unsupported ones print a warning. So do the
   commands `attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats`

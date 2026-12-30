@@ -83,7 +83,7 @@ follow that split.
 
 | Page                                   | Commands                                              |
 | -------------------------------------- | ----------------------------------------------------- |
-| [up and down](up-and-down.md)          | `up`, `scale`, `down`                                 |
+| [up and down](up-and-down.md)          | `up`, `create`, `scale`, `down`                       |
 | [Watch](watch.md)                      | `watch`, `up --watch`                                 |
 | [Lifecycle](lifecycle.md)              | `start`, `stop`, `kill`, `restart`, `pause`/`unpause` |
 | [Images](images.md)                    | `build`, `pull`                                       |
@@ -114,6 +114,7 @@ is reachable through the `incus-compose incus` passthrough, which runs any
 | `up`                         | `up`                         |                                                                |
 | `scale`                      | `scale`                      |                                                                |
 | `watch`                      | `watch`, `up --watch`        | See [Watch](watch.md) for incus-compose file triggers.         |
+| `create`                     | `create`                     | `up --no-start`                                                |
 | `down`                       | `down`                       |                                                                |
 | `start` / `stop` / `restart` | `start` / `stop` / `restart` |                                                                |
 | `ls`                         | `ls`                         |                                                                |

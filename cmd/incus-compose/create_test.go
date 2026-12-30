@@ -1,14 +1,139 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
+	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lxc/incus-compose/internal/testlib"
 )
+
+func TestE2EUpRecreateFlags(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	service := func(env string) string {
+		return fmt.Sprintf(`services:
+  web:
+    image: docker.io/library/busybox:glibc
+    command: ["sleep", "infinity"]
+    environment:
+      VALUE: %q
+`, env)
+	}
+	dir := testlib.WriteTempFiles(t, map[string]string{"compose.yaml": service("one")})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	up := func(args ...string) {
+		_, err := testlib.RunCompose(ctx, t, pn, "", nil, append([]string{"-f", compose, "up", "--detach", "--no-healthd"}, args...)...)
+		require.NoError(t, err)
+	}
+	up()
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	instance := func() *incusApi.InstanceFull {
+		inst, _, err := conn.GetInstance(ctx, c.IncusProject(), "web-1", nil)
+		require.NoError(t, err)
+		return inst
+	}
+
+	network := ""
+	for _, device := range instance().ExpandedDevices {
+		if device["type"] == "nic" {
+			network = device["network"]
+		}
+	}
+	require.NotEmpty(t, network)
+	err = conn.PatchNetwork(ctx, c.IncusProject(), network, incusApi.NetworkPut{Config: map[string]string{"user.marker": "kept"}}, "")
+	require.NoError(t, err)
+
+	first := instance().Config["volatile.uuid"]
+	up("--force-recreate")
+	second := instance().Config["volatile.uuid"]
+	assert.NotEqual(t, first, second, "--force-recreate must recreate the instance")
+	net, _, err := conn.GetNetwork(ctx, c.IncusProject(), network)
+	require.NoError(t, err)
+	assert.Equal(t, "kept", net.Config["user.marker"], "--force-recreate must keep the network")
+
+	require.NoError(t, os.WriteFile(compose, []byte(service("two")), 0o600))
+	up("--no-recreate", "--yes", "-V", "--wait")
+	assert.Equal(t, second, instance().Config["volatile.uuid"], "--no-recreate must keep the changed instance")
+	up()
+	assert.NotEqual(t, second, instance().Config["volatile.uuid"], "a plain up must recreate the changed instance")
+}
+
+func TestE2ECreate(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+	testlib.SkipLocalStorageCluster(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	dir := testlib.WriteTempFiles(t, map[string]string{"compose.yaml": `services:
+  web:
+    image: docker.io/library/busybox:glibc
+    command: ["sleep", "infinity"]
+`})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "create", "--no-healthd", "--no-dns", "--scale", "web=2")
+	require.NoError(t, err)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	instances, err := conn.GetInstances(ctx, c.IncusProject(), nil)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, inst := range instances {
+		got[inst.Name] = inst.Status
+	}
+	assert.Equal(t, map[string]string{"web-1": "Stopped", "web-2": "Stopped"}, got)
+}
+
+func TestE2EUpNoAttach(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	dir := testlib.WriteTempFiles(t, map[string]string{"compose.yaml": `services:
+  loud:
+    image: docker.io/library/busybox:glibc
+    command: ["sh", "-c", "while true; do echo LOUD_MARKER; sleep 1; done"]
+  quiet:
+    image: docker.io/library/busybox:glibc
+    command: ["sh", "-c", "while true; do echo QUIET_MARKER; sleep 1; done"]
+`})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "create", "--no-healthd", "--no-dns")
+	require.NoError(t, err)
+
+	cmd, stdout, stderr, err := testlib.StartCompose(ctx, t, pn, "", nil,
+		"-f", compose, "up", "--no-healthd", "--no-dns", "--no-attach", "quiet")
+	require.NoError(t, err)
+	time.Sleep(20 * time.Second)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
+	require.NoError(t, cmd.Wait(), stderr.String())
+
+	assert.Contains(t, stdout.String(), "LOUD_MARKER")
+	assert.NotContains(t, stdout.String(), "QUIET_MARKER")
+}
 
 // TestE2EUnsupported pins that what is not supported warns and exits 0.
 func TestE2EUnsupported(t *testing.T) {

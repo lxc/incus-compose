@@ -12,6 +12,8 @@ incus-compose up [SERVICE...]
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `-d`, `--detach`        | Detached mode: run containers in the background                                                                                                                                            |
 | `--recreate`            | Recreate containers even if they exist                                                                                                                                                     |
+| `--force-recreate`      | Like `--recreate`, but leaves networks and sidecars alone                                                                                                                                  |
+| `--no-recreate`         | Don't recreate existing containers, even if their config or image changed                                                                                                                  |
 | `--no-start`            | Don't start containers after creating; implies `--detach`                                                                                                                                  |
 | `--pull`                | Pull policy: `always` (refresh from the registry), `missing`/`policy` (use the store if present), `never` (never contact a registry; fail when the image is not stored); default: `policy` |
 | `--build`               | Rebuild build-configured service images; skip upload and recreation when the fingerprint matches                                                                                           |
@@ -20,6 +22,8 @@ incus-compose up [SERVICE...]
 | `--quiet-pull`          | Pull without printing progress information                                                                                                                                                 |
 | `--quiet-build`         | Build without printing progress information                                                                                                                                                |
 | `-w`, `--watch`         | Start the [watcher](watch.md) after the normal startup                                                                                                                                     |
+| `--attach`              | Only stream the logs of the given services (repeatable)                                                                                                                                    |
+| `--no-attach`           | Don't stream the logs of the given services (repeatable)                                                                                                                                   |
 | `--no-deps`             | Don't start linked services (depends_on)                                                                                                                                                   |
 | `--timeout`             | Stop/start timeout (default: 1m)                                                                                                                                                           |
 | `--dependency-timeout`  | Max time to wait for `service_healthy` depends_on (default: 5m; `0` = no limit)                                                                                                            |
@@ -127,6 +131,15 @@ it.
 
 incus-compose does not write the two keys.
 
+## create
+
+Create containers without starting them, as `up --no-start` does. It takes the
+flags of `up` that do not concern starting or attaching.
+
+```
+incus-compose create [SERVICE...]
+```
+
 ## scale
 
 Set the number of replicas of one or more services, creating and starting or
@@ -208,6 +221,9 @@ and the flags that deliberately have none.
 | `up`      | `INCUS_COMPOSE_UP_QUIET_PULL`            | `--quiet-pull`          | Pull without progress output                                    |
 | `up`      | `INCUS_COMPOSE_UP_QUIET_BUILD`           | `--quiet-build`         | Build without progress output                                   |
 | `up`      | `INCUS_COMPOSE_UP_WATCH`                 | `--watch`, `-w`         | Watch for file changes after startup                            |
+| `up`      | `INCUS_COMPOSE_UP_NO_RECREATE`           | `--no-recreate`         | Don't recreate existing containers                              |
+| `up`      | `INCUS_COMPOSE_UP_ATTACH`                | `--attach`              | Only stream these services' logs                                |
+| `up`      | `INCUS_COMPOSE_UP_NO_ATTACH`             | `--no-attach`           | Don't stream these services' logs                               |
 | `up`      | `INCUS_COMPOSE_UP_NO_BUILD`              | `--no-build`            | Do not build images even if missing                             |
 | `up`      | `INCUS_COMPOSE_UP_NO_DEPS`               | `--no-deps`             | Don't start linked services                                     |
 | `up`      | `INCUS_COMPOSE_UP_DETACH`                | `--detach`, `-d`        | Run containers in the background                                |
@@ -237,6 +253,6 @@ and the flags that deliberately have none.
 `INCUS_COMPOSE_EXTERNAL_HEALTHD` and `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE` of
 `up`.
 
-`up --recreate` and `down --project`/`--volumes` have no variable - see the
-exceptions table in
+`up --recreate`, `up --force-recreate` and `down --project`/`--volumes` have no
+variable - see the exceptions table in
 [Environment Variables](../environment-variables.md#cli-configuration).
