@@ -27,19 +27,19 @@ form.
   like an image upload - percent and bytes copied of the total size - on the
   volume's line while it runs, in `up`, `start` and `restart` alike. (by
   @jochumdev)
-- Docker Compose compatible flags: `restart --no-deps`, `version
-  --format/-f` and `--short`, `pull --quiet/-q`, `--no-color` on `up`, `down`,
-  `start`, `stop`, `kill`, `restart`, `pause`, `unpause`, `logs` and `run`,
+- Docker Compose compatible flags: `restart --no-deps`, `version --format/-f`
+  and `--short`, `pull --quiet/-q`, `--no-color` on `up`, `down`, `start`,
+  `stop`, `kill`, `restart`, `pause`, `unpause`, `logs` and `run`,
   `--remove-orphans` on `kill` and `run`, `--dry-run` on `top` and `events`,
-  `logs --index`, `--timestamps/-t`, `--no-log-prefix` and `--tail/-n`, `ps
-  --status` and `--filter`, `run --quiet-pull` and `--env-from-file`, and `up
-  --quiet-pull`, `--no-log-prefix` and `--timestamps`. (by @jochumdev)
+  `logs --index`, `--timestamps/-t`, `--no-log-prefix` and `--tail/-n`,
+  `ps --status` and `--filter`, `run --quiet-pull` and `--env-from-file`, and
+  `up --quiet-pull`, `--no-log-prefix` and `--timestamps`. (by @jochumdev)
 - `--dry-run` is now a global flag. Commands shelling out to the incus CLI
   (`exec`, `cp`, `top`, `events`, `port-forward`, `incus`) print the command
   instead of running it; any other command warns and exits 0 without touching
   the server. (by @jochumdev)
-- `logs` and `events` accept `--since` and `--until` for compatibility; both
-  are unsupported, print a warning when used, and are otherwise ignored. (by
+- `logs` and `events` accept `--since` and `--until` for compatibility; both are
+  unsupported, print a warning when used, and are otherwise ignored. (by
   @jochumdev)
 - `build --quiet/-q` suppresses the builder's progress output; a failed build
   still prints the builder's error output. (by @jochumdev)
@@ -47,20 +47,18 @@ form.
   orphans are now hidden by default, as in docker compose ps. One-offs keep
   showing and naming their service, and both now print their image. (by
   @jochumdev)
-- `ps` ellipsizes long cells to the terminal width, as docker compose ps
-  does; `--no-trunc` disables it, and piped output is never truncated. (by
-  @jochumdev)
-- `run --quiet/-q` suppresses progress output, as docker compose run does;
-  the command's own output and the detach-mode instance name still print.
-  `run --quiet-build` suppresses the builder's progress output. (by
-  @jochumdev)
+- `ps` ellipsizes long cells to the terminal width, as docker compose ps does;
+  `--no-trunc` disables it, and piped output is never truncated. (by @jochumdev)
+- `run --quiet/-q` suppresses progress output, as docker compose run does; the
+  command's own output and the detach-mode instance name still print.
+  `run --quiet-build` suppresses the builder's progress output. (by @jochumdev)
 - New `images` and `volumes` commands list the images and named volumes the
   project's services use that the server holds, with table, compact and JSON
   output, `-q` and service filters. (by @jochumdev)
 - New `rm` command removes stopped service instances via `incus delete`,
-  prompting for confirmation unless `-f`, stopping running instances first
-  with `-s`, and printing the commands with `--dry-run`. One-offs are kept,
-  as in docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
+  prompting for confirmation unless `-f`, stopping running instances first with
+  `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
+  docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
 
 ### Changed
 
@@ -92,8 +90,8 @@ form.
   `volatile.` and `image.`, so a static nameserver set for cluster hostname
   resolution was lost on every `up`. (by @jochumdev)
 - `ps --services` only lists services with a visible instance; previously a
-  service whose instances were all filtered out (stopped, without `--all`)
-  still appeared. (by @jochumdev)
+  service whose instances were all filtered out (stopped, without `--all`) still
+  appeared. (by @jochumdev)
 - Proxy devices under `x-incus-compose.devices` work again: since v1.5.0 `up`
   failed on them with `bad host port range 0-0`. (by @tallica)
 - `nat: true` works with an IPv6 `host_ip`, and on a port listed after one
