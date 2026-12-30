@@ -1236,20 +1236,26 @@ case "$1" in
 info) echo false ;;
 build)
   dest=
+  iid=
   while [ "$#" -gt 0 ]; do
     if [ "$1" = "--output" ]; then
       shift
       dest=${1#type=tar,dest=}
+    elif [ "$1" = "--iidfile" ]; then
+      shift
+      iid=$1
     fi
     shift
   done
   if [ -n "$dest" ]; then
     cp %q "$dest"
   fi
+  if [ -n "$iid" ]; then
+    cp %q "$iid"
+  fi
   ;;
 inspect)
-  fingerprint=$(cat %q)
-  printf '[{"Digest":"%%s","Config":{"Cmd":["sh"]}}]\n' "$fingerprint"
+  echo '[{"Config":{"Cmd":["sh"]}}]'
   ;;
 esac
 `, filepath.Join(dir, "rootfs.tar"), filepath.Join(dir, "fingerprint"))

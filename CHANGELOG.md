@@ -79,15 +79,17 @@ form.
 
 ### Changed
 
-- Rebuilding an image whose fingerprint matches no longer uploads it or
-  recreates its instances. Standard Docker, Podman, and Buildah builds compare
-  the builder's OCI digest, using the configured epoch or the newest build-input
-  file mtime, with timestamp rewriting for Podman and Buildah. Custom builds
-  compare an artifact hash. An upload replaces the image, and `up --build`
-  recreates the services using it. Images built by older versions upload once to
-  record the new fingerprint. (by @jochumdev)
 - `backup create` no longer copies seeded bind mounts, whose data is on the
   host. (by @jochumdev)
+- Rebuilding an image whose fingerprint matches no longer uploads it or
+  recreates its instances. Standard Docker, Podman, and Buildah builds compare
+  the builder's image ID, using the configured epoch or the newest build-input
+  file mtime, with timestamp rewriting for Podman and Buildah. Podman before
+  5.6.0 and Buildah before 1.41.0 cannot rewrite timestamps, so their builds are
+  uploaded every time. Custom builds compare an artifact hash. An upload
+  replaces the image, and `up --build` recreates the services using it. Images
+  built by older versions upload once to record the new fingerprint. (by
+  @jochumdev)
 
 ### Fixed
 
