@@ -634,6 +634,8 @@ func newRootCommand() *cli.Command {
 		newListCommand(),
 		newLsCommand(),
 		newPsCommand(),
+		newImagesCommand(),
+		newVolumesCommand(),
 		newPullCommand(),
 		newConfigCommand(),
 		newExecCommand(),

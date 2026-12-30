@@ -54,6 +54,9 @@ form.
   the command's own output and the detach-mode instance name still print.
   `run --quiet-build` suppresses the builder's progress output. (by
   @jochumdev)
+- New `images` and `volumes` commands list the images and named volumes the
+  project's services use that the server holds, with table, compact and JSON
+  output, `-q` and service filters. (by @jochumdev)
 
 ### Changed
 
