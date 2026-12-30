@@ -241,6 +241,53 @@ RUN echo "changed by incus-compose" > /changed
 	require.NotEqual(t, image, fingerprint(), "a changed build must replace the image")
 }
 
+func TestE2EUpQuietBuildWithoutBuildFlag(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	skipIfNoBuilder(t)
+
+	for _, test := range []struct {
+		name       string
+		quiet      bool
+		wantMarker bool
+	}{
+		{name: "loud", wantMarker: true},
+		{name: "quiet", quiet: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			pn := t.Name()
+			marker := "INCUS_COMPOSE_QUIET_BUILD_MARKER"
+			image := fmt.Sprintf("localhost/up-quiet-build-%s-%d:latest", test.name, time.Now().UnixNano())
+			dir := testlib.WriteTempFiles(t, map[string]string{
+				"Dockerfile": "FROM docker.io/library/busybox:glibc\nRUN echo " + marker + "\n",
+				"compose.yaml": fmt.Sprintf(`services:
+  web:
+    image: %s
+    build:
+      context: .
+      no_cache: true
+`, image),
+			})
+			compose := filepath.Join(dir, "compose.yaml")
+			testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+			args := []string{"-f", compose, "up", "--detach", "--no-start", "--no-healthd"}
+			if test.quiet {
+				args = append(args, "--quiet-build")
+			}
+			stdout, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, args...)
+			require.NoError(t, err, stdout+stderr)
+			output := stdout + stderr
+			if test.wantMarker {
+				assert.Contains(t, output, marker)
+			} else {
+				assert.NotContains(t, output, marker)
+			}
+		})
+	}
+}
+
 func TestE2EUpBuildCopyChmodRecreatesOnUpload(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)

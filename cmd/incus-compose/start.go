@@ -6,14 +6,12 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/project"
-	"github.com/lxc/incus-compose/shared"
 )
 
 // startArgs holds the start() options, mirroring the start command's flags.
@@ -21,13 +19,15 @@ type startArgs struct {
 	Services []string
 	WithDeps bool
 	// Scale holds the invocation's --scale overrides. The surplus replicas of
-	// the services it names are deleted, all others are kept.
-	Scale    map[string]int
-	Timeout  time.Duration
-	Workers  int
-	Debug    bool
-	Writer   io.Writer
-	Progress *progressRenderer
+	// the services it names are deleted, unless KeepSurplus is set. All others
+	// are kept.
+	Scale       map[string]int
+	KeepSurplus bool
+	Timeout     time.Duration
+	Workers     int
+	Debug       bool
+	Writer      io.Writer
+	Progress    *progressRenderer
 }
 
 // start starts the project's stopped services.
@@ -58,39 +58,13 @@ func start(ctx context.Context, p *project.Project, c *client.Client, args start
 	// DNS defaults must be set before Resources builds the instances: Ensure
 	// backfills missing keys from the resolved config, and the backfill below
 	// derives what each instance wants from it too.
-	var dnsSubject string
-	if !p.ClientConfig.DNS.Disabled {
-		dnsAddrs, derr := resolveDNSIPs(ctx, c, args.Timeout)
-		if derr == nil && len(dnsAddrs) > 0 {
-			dnsSubject = formatHostCIDRs(dnsAddrs)
-
-			zone := p.ClientConfig.DNS.Zone
-			if zone == "" {
-				pConfig, pErr := c.Global().ProjectConfig(p.Name)
-				if pErr == nil && pConfig[shared.DNSZoneKey] != "" {
-					zone = pConfig[shared.DNSZoneKey]
-				} else {
-					zone = p.Name + "." + project.DefaultDNSZoneSuffix
-				}
-			}
-
-			dnsConfigs := map[string]string{
-				"oci.dns.nameservers": dnsAddrs[0].String(),
-				"oci.dns.search":      strings.TrimSuffix(zone, "."),
-			}
-			if p.InstanceDefaults == nil {
-				p.InstanceDefaults = map[string]string{}
-			}
-			maps.Copy(p.InstanceDefaults, dnsConfigs)
-		}
-	}
+	dnsSubject := setDNSDefaults(ctx, p, c, args.Timeout)
 
 	resourceOpts := []project.ResourcesOption{project.ResourcesScale(args.Scale)}
 	// Only a --scale for a service may remove its replicas, and no name means all.
-	if len(args.Scale) > 0 {
+	if len(args.Scale) > 0 && !args.KeepSurplus {
 		resourceOpts = append(resourceOpts, project.ResourcesRemoveSurplus(slices.Collect(maps.Keys(args.Scale))...))
 	}
-
 	resources, err := p.Resources(ctx, c, resourceOpts...)
 	if err != nil {
 		c.LogError("Getting project resources in reCreate", "error", err)

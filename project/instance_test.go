@@ -3176,6 +3176,26 @@ func TestInstanceVolumeDevices(t *testing.T) {
 		require.Len(t, resources, 1)
 	})
 
+	t.Run("bind sync directory is a mirror of its source", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		for option, sync := range map[string]bool{"seed": false, "sync": true} {
+			service := types.ServiceConfig{Name: "web", ContainerSpec: types.ContainerSpec{
+				Volumes: []types.ServiceVolumeConfig{{
+					Type: "bind", Source: dir, Target: "/mnt",
+					Extensions: types.Extensions{"x-incus-compose": map[string]any{option: true}},
+				}},
+			}}
+			_, _, resources, err := instanceVolumeDevices(client.NewOfflineClient(t.Context(), "test"), &types.Project{}, service, nil, "", "")
+			require.NoError(t, err)
+			require.Len(t, resources, 1)
+			volume, ok := resources[0].(*client.StorageVolume)
+			require.True(t, ok)
+			assert.Equal(t, dir, volume.Config.HostPath, option)
+			assert.Equal(t, sync, volume.Config.Sync, option)
+		}
+	})
+
 	t.Run("bind seed directory uses path relative to working dir", func(t *testing.T) {
 		t.Parallel()
 		workDir := t.TempDir()

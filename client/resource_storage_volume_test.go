@@ -811,6 +811,64 @@ func TestStorageVolumeHostPathReseed(t *testing.T) {
 	require.ErrorIs(t, err, ErrCreate)
 }
 
+func TestStorageVolumeSync(t *testing.T) {
+	t.Parallel()
+	skipLocal(t)
+
+	ctx := t.Context()
+	c := newRandomTestClient(t, "volume-sync-")
+	dir := t.TempDir()
+	write := func(name string) {
+		t.Helper()
+		name = filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
+		require.NoError(t, os.WriteFile(name, []byte("host"), 0o644))
+	}
+	write("kept/file")
+	write("gone/file")
+	write("becomes-dir")
+	write("becomes-file/file")
+
+	res, err := c.Resource(KindStorageVolume, "sync-dir", &StorageVolumeConfig{HostPath: dir, Sync: true})
+	require.NoError(t, err)
+	vol, ok := res.(*StorageVolume)
+	require.True(t, ok)
+	require.NoError(t, RunAction(ctx, res, ActionEnsure, OptionCreate()))
+	require.NoError(t, RunAction(ctx, res, ActionStart))
+
+	sc, err := vol.SFTP(ctx)
+	require.NoError(t, err)
+	defer func() { _ = sc.Close() }()
+	require.NoError(t, sc.MkdirAll("/app/nested"))
+	require.NoError(t, sc.Symlink("/etc/passwd", "/kept/link"))
+	extra, err := sc.Create("/kept/extra")
+	require.NoError(t, err)
+	require.NoError(t, extra.Close())
+
+	for _, name := range []string{"gone", "becomes-dir", "becomes-file"} {
+		require.NoError(t, os.RemoveAll(filepath.Join(dir, name)))
+	}
+	write("becomes-dir/file")
+	write("becomes-file")
+	require.NoError(t, RunAction(ctx, res, ActionStart))
+
+	var got []string
+	walker := sc.Walk("/")
+	for walker.Step() {
+		require.NoError(t, walker.Err())
+		if !walker.Stat().IsDir() || walker.Path() == "/app" || walker.Path() == "/gone" {
+			got = append(got, walker.Path())
+		}
+	}
+	assert.ElementsMatch(t, []string{"/kept/file", "/becomes-dir/file", "/becomes-file"}, got)
+
+	// A source that is missing altogether must not empty the volume.
+	require.NoError(t, os.RemoveAll(dir))
+	require.Error(t, RunAction(ctx, res, ActionStart))
+	_, err = sc.Stat("/kept/file")
+	require.NoError(t, err)
+}
+
 func TestStorageVolumeHostPathSeedProgress(t *testing.T) {
 	t.Parallel()
 	skipLocal(t)

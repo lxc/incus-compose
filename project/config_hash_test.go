@@ -99,7 +99,10 @@ func TestServiceConfigHash(t *testing.T) {
 			},
 			"pull_policy": func(s *types.ServiceConfig) { s.PullPolicy = "always" },
 			"build":       func(s *types.ServiceConfig) { s.Build = &types.BuildConfig{Context: "."} },
-			"profiles":    func(s *types.ServiceConfig) { s.Profiles = []string{"dev"} },
+			"develop": func(s *types.ServiceConfig) {
+				s.Develop = &types.DevelopConfig{Watch: []types.Trigger{{Path: ".", Action: types.WatchActionSync, Target: "/app"}}}
+			},
+			"profiles": func(s *types.ServiceConfig) { s.Profiles = []string{"dev"} },
 		}
 
 		for name, mutate := range tests {
