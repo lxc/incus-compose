@@ -15,6 +15,10 @@ form.
 
 ### Added
 
+- `x-incus-compose.dns` accepts `x-incus` for sidecar instance config and
+  `incus` for the Incus URL, matching `x-incus-compose.healthd`. On a cluster
+  this lets `ic-dns` connect through a hostname that resolves to all members.
+  (by @jochumdev)
 - Building an image shows upload progress - percent and bytes sent - while the
   rootfs streams to Incus, so a build against a remote server no longer sits
   silent for the whole upload. Builder output renders above the progress block
@@ -49,6 +53,10 @@ form.
 
 ### Fixed
 
+- Replacing `ic-dns` keeps user-set `oci.*` config such as
+  `oci.dns.nameservers`; previously the `oci.` prefix was dropped along with
+  `volatile.` and `image.`, so a static nameserver set for cluster hostname
+  resolution was lost on every `up`. (by @jochumdev)
 - Proxy devices under `x-incus-compose.devices` work again: since v1.5.0 `up`
   failed on them with `bad host port range 0-0`. (by @tallica)
 - `nat: true` works with an IPv6 `host_ip`, and on a port listed after one
