@@ -91,6 +91,8 @@ func TestCommandsRejectBadScale(t *testing.T) {
 		args []string
 		want string
 	}{
+		{name: "scale", cmd: newScaleCommand(&globalFlags{}), args: []string{"web=-1"}, want: `invalid scale "web=-1"`},
+		{name: "scale without arguments", cmd: newScaleCommand(&globalFlags{}), want: "at least one SERVICE=REPLICAS"},
 		{name: "up", cmd: newUpCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
 		{name: "down", cmd: newDownCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},
 		{name: "start", cmd: newStartCommand(&globalFlags{}), args: []string{"--scale", "web=-1"}, want: `invalid scale "web=-1"`},

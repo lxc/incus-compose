@@ -60,6 +60,9 @@ form.
   @jochumdev)
 - `backup restore --down` runs `down --volumes` first, and `backup restore`
   creates a missing project and missing volumes. (by @jochumdev)
+- New `scale SERVICE=REPLICAS...` command sets the replica count of services
+  without touching unrelated ones; `--no-deps` leaves linked services alone. (by
+  @jochumdev)
 
 ### Changed
 
