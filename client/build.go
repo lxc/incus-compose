@@ -217,8 +217,11 @@ func archPlatform(arch string) string {
 
 // buildArtifacts holds the outputs of any container builder (internal or external).
 type buildArtifacts struct {
-	// Rootfs is a reader to the rootfs tar stream. Closing it removes temporary files.
-	Rootfs io.ReadCloser
+	// Fingerprint is the OCI digest reported by a standard builder, empty for custom builders.
+	Fingerprint string
+
+	// Rootfs is a seekable reader to the rootfs tar stream. Closing it removes temporary files.
+	Rootfs io.ReadSeekCloser
 
 	// RootfsSize is the rootfs tar's size in bytes, 0 when unknown.
 	RootfsSize int64
