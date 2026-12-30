@@ -36,6 +36,12 @@ func newBuildCommand() *cli.Command {
 				Usage:   "Preferred builder, binary name or absolute path. Empty for auto-detect.",
 				Sources: cli.EnvVars("INCUS_COMPOSE_BUILD_BUILDER"),
 			},
+			&cli.BoolFlag{
+				Name:    "quiet",
+				Aliases: []string{"q"},
+				Usage:   "Suppress the build output",
+				Sources: cli.EnvVars("INCUS_COMPOSE_BUILD_QUIET"),
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			p, c, err := loadProject(ctx, cmd, client.EnsureProjectWithCreate())
@@ -109,6 +115,7 @@ func newBuildCommand() *cli.Command {
 			buildInfo := client.BuildInfo{
 				Mode:             client.BuildForce,
 				PreferredBuilder: cmd.String("builder"),
+				Quiet:            cmd.Bool("quiet"),
 			}
 
 			ensureOpts := []client.Option{
