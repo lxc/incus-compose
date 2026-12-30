@@ -73,7 +73,10 @@ form.
 - New `create` command, an `up` that starts nothing. (by @jochumdev)
 - More Docker Compose compatible flags: `up --force-recreate` (keeps networks
   and sidecars, unlike `--recreate`), `--no-recreate`, `--attach` and
-  `--no-attach`. (by @jochumdev)
+  `--no-attach`, `build --build-arg` and `--with-dependencies`,
+  `run --interactive/-i`, `config --models`, `--no-interpolate`,
+  `--no-normalize`, `--no-consistency`, `--no-path-resolution` and
+  `--no-env-resolution`, and the global `--parallel`. (by @jochumdev)
 - The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
   `config` are accepted; the unsupported ones print a warning. So do the
   commands `attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats`

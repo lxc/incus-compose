@@ -58,19 +58,25 @@ Validate and render compose file.
 incus-compose config [SERVICE...]
 ```
 
-| Option           | Description                                  |
-| ---------------- | -------------------------------------------- |
-| `--format`       | yaml (default) or json                       |
-| `-q`, `--quiet`  | Validate only                                |
-| `--services`     | List services                                |
-| `--volumes`      | List volumes                                 |
-| `--networks`     | List networks                                |
-| `--profiles`     | List profiles                                |
-| `--images`       | List images                                  |
-| `--hash`         | Config hash of the services (`'*'` or `a,b`) |
-| `--environment`  | Print environment used for interpolation     |
-| `--variables`    | Print model variables and default values     |
-| `-o`, `--output` | Save to file                                 |
+| Option                 | Description                                  |
+| ---------------------- | -------------------------------------------- |
+| `--format`             | yaml (default) or json                       |
+| `-q`, `--quiet`        | Validate only                                |
+| `--services`           | List services                                |
+| `--volumes`            | List volumes                                 |
+| `--networks`           | List networks                                |
+| `--profiles`           | List profiles                                |
+| `--images`             | List images                                  |
+| `--hash`               | Config hash of the services (`'*'` or `a,b`) |
+| `--environment`        | Print environment used for interpolation     |
+| `--variables`          | Print model variables and default values     |
+| `--models`             | List models                                  |
+| `--no-interpolate`     | Don't interpolate environment variables      |
+| `--no-path-resolution` | Don't resolve file paths                     |
+| `--no-env-resolution`  | Don't resolve service env files              |
+| `--no-normalize`       | Don't normalize the compose model            |
+| `--no-consistency`     | Don't check model consistency                |
+| `-o`, `--output`       | Save to file                                 |
 
 `--lock-image-digests` and `--resolve-image-digests` print a warning and are
 ignored.

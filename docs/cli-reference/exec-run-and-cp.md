@@ -67,6 +67,7 @@ incus-compose run [options] SERVICE [COMMAND] [ARGS...]
 | `-w`, `--workdir`        | Working directory for the command                           |
 | `--name`                 | Name for the one-off instance                               |
 | `-T`, `--no-tty`         | Disable pseudo-TTY allocation                               |
+| `-i`, `--interactive`    | Keep STDIN open (default); `--interactive=false` closes it  |
 | `--no-deps`              | Don't start the services this one depends on                |
 | `--build` / `--no-build` | Build the image first, or never build                       |
 | `--builder`              | Preferred builder, binary name or absolute path             |
