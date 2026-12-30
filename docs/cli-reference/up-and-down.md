@@ -121,6 +121,35 @@ it.
 
 incus-compose does not write the two keys.
 
+## scale
+
+Set the number of replicas of one or more services, creating and starting or
+removing instances to match.
+
+```
+incus-compose scale SERVICE=REPLICAS...
+```
+
+| Option                  | Description                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `--no-deps`             | Don't start linked services (depends_on)                                                          |
+| `--timeout`             | Stop/start timeout (default: 2m)                                                                  |
+| `--dependency-timeout`  | Max time to wait for `service_healthy` depends_on (default: 5m; `0` = no limit)                   |
+| `--no-healthd`          | Don't create healthd sidecar for healthchecks                                                     |
+| `--external-healthd`    | Use an existing (unmanaged) healthd; don't create or look one up                                  |
+| `--no-dns`              | Don't start or configure DNS for the project                                                      |
+| `--allow-local-storage` | Allow multi-replica or global deployment on an Incus cluster without a remote/shared storage pool |
+
+```bash
+incus-compose scale web=3 worker=2
+```
+
+It is `up --detach --scale web=3 --scale worker=2 web worker`, so it also
+recreates outdated instances of those services, and brings linked services to
+the count in the compose file. Use `--no-deps` to leave linked services as they
+are. The count is not persisted: the next plain `up` goes back to the compose
+file's.
+
 ## down
 
 Stop and remove containers. Volumes and the image cache are kept. `--images` (or
@@ -161,39 +190,46 @@ Flags given on the command line win. See
 [Environment Variables](../environment-variables.md) for the resolution order
 and the flags that deliberately have none.
 
-| Command   | Variable                              | Flag                    | Description                                                     |
-| --------- | ------------------------------------- | ----------------------- | --------------------------------------------------------------- |
-| `up`      | `INCUS_COMPOSE_UP_NO_START`           | `--no-start`            | Don't start containers after creating                           |
-| `up`      | `INCUS_COMPOSE_UP_TIMEOUT`            | `--timeout`             | Timeout for stopping/starting a service                         |
-| `up`      | `INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT` | `--dependency-timeout`  | Max wait for `service_healthy` depends_on                       |
-| `up/down` | `INCUS_COMPOSE_SCALE`                 | `--scale`               | Scale SERVICE to NUM instances                                  |
-| `up`      | `INCUS_COMPOSE_UP_PULL`               | `--pull`                | Pull policy                                                     |
-| `up`      | `INCUS_COMPOSE_UP_BUILD`              | `--build`               | Build images before starting                                    |
-| `up`      | `INCUS_COMPOSE_UP_BUILDER`            | `--builder`             | Preferred builder binary or path                                |
-| `up`      | `INCUS_COMPOSE_UP_QUIET_PULL`         | `--quiet-pull`          | Pull without progress output                                    |
-| `up`      | `INCUS_COMPOSE_UP_QUIET_BUILD`        | `--quiet-build`         | Build without progress output                                   |
-| `up`      | `INCUS_COMPOSE_UP_WATCH`              | `--watch`, `-w`         | Watch for file changes after startup                            |
-| `up`      | `INCUS_COMPOSE_UP_NO_BUILD`           | `--no-build`            | Do not build images even if missing                             |
-| `up`      | `INCUS_COMPOSE_UP_NO_DEPS`            | `--no-deps`             | Don't start linked services                                     |
-| `up`      | `INCUS_COMPOSE_UP_DETACH`             | `--detach`, `-d`        | Run containers in the background                                |
-| `up/down` | `INCUS_COMPOSE_NO_HEALTHD`            | `--no-healthd`          | Don't create the healthd sidecar                                |
-| `up/down` | `INCUS_COMPOSE_NO_DNS`                | `--no-dns`              | Don't start/configure or remove DNS                             |
-| `up`      | `INCUS_COMPOSE_DNS_IMAGE`             | `--dns-image`           | ic-dns image                                                    |
-| `up`      | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`    | Use healthd but don't create/look it up                         |
-| `up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`         | `--healthd-image`       | Healthd OCI image                                               |
-| `up`      | `INCUS_COMPOSE_HEALTHD_BINARY`        | `--healthd-binary`      | Local ic-healthd binary path                                    |
-| `up`      | `INCUS_COMPOSE_HEALTHD_INCUS`         | `--healthd-incus`       | Incus API URL for the sidecar                                   |
-| `up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`       | `--healthd-network`     | Network for the sidecar                                         |
-| `up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`         | `--healthd-scope`       | `global` or `project`                                           |
-| `up`      | `INCUS_COMPOSE_NETWORK_DRIVER`        | `--network-driver`      | Network driver (`auto`, `ovn`, `bridge`)                        |
-| `up`      | `INCUS_COMPOSE_NETWORK_UPLINK`        | `--network-uplink`      | Uplink network for OVN networks                                 |
-| `up`      | `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE`   | `--allow-local-storage` | Allow multi-replica or global deployment without shared storage |
-| `down`    | `INCUS_COMPOSE_DOWN_RMI`              | `--rmi`                 | Remove images used by services                                  |
-| `down`    | `INCUS_COMPOSE_DOWN_IMAGES`           | `--images`              | Remove known images from the project                            |
-| `down`    | `INCUS_COMPOSE_DOWN_TIMEOUT`          | `--timeout`             | Timeout for stopping                                            |
-| `down`    | `INCUS_COMPOSE_DOWN_NO_DEPS`          | `--no-deps`             | Don't stop linked services                                      |
-| `down`    | `INCUS_COMPOSE_EXTERNAL_HEALTHD`      | `--external-healthd`    | Use healthd but don't look it up                                |
-| `down`    | `INCUS_COMPOSE_DOWN_NO_NETWORKS`      | `--no-networks`         | Don't touch networks                                            |
+| Command   | Variable                                 | Flag                    | Description                                                     |
+| --------- | ---------------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| `up`      | `INCUS_COMPOSE_UP_NO_START`              | `--no-start`            | Don't start containers after creating                           |
+| `up`      | `INCUS_COMPOSE_UP_TIMEOUT`               | `--timeout`             | Timeout for stopping/starting a service                         |
+| `up`      | `INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT`    | `--dependency-timeout`  | Max wait for `service_healthy` depends_on                       |
+| `up/down` | `INCUS_COMPOSE_SCALE`                    | `--scale`               | Scale SERVICE to NUM instances                                  |
+| `up`      | `INCUS_COMPOSE_UP_PULL`                  | `--pull`                | Pull policy                                                     |
+| `up`      | `INCUS_COMPOSE_UP_BUILD`                 | `--build`               | Build images before starting                                    |
+| `up`      | `INCUS_COMPOSE_UP_BUILDER`               | `--builder`             | Preferred builder binary or path                                |
+| `up`      | `INCUS_COMPOSE_UP_QUIET_PULL`            | `--quiet-pull`          | Pull without progress output                                    |
+| `up`      | `INCUS_COMPOSE_UP_QUIET_BUILD`           | `--quiet-build`         | Build without progress output                                   |
+| `up`      | `INCUS_COMPOSE_UP_WATCH`                 | `--watch`, `-w`         | Watch for file changes after startup                            |
+| `up`      | `INCUS_COMPOSE_UP_NO_BUILD`              | `--no-build`            | Do not build images even if missing                             |
+| `up`      | `INCUS_COMPOSE_UP_NO_DEPS`               | `--no-deps`             | Don't start linked services                                     |
+| `up`      | `INCUS_COMPOSE_UP_DETACH`                | `--detach`, `-d`        | Run containers in the background                                |
+| `up/down` | `INCUS_COMPOSE_NO_HEALTHD`               | `--no-healthd`          | Don't create the healthd sidecar                                |
+| `up/down` | `INCUS_COMPOSE_NO_DNS`                   | `--no-dns`              | Don't start/configure or remove DNS                             |
+| `up`      | `INCUS_COMPOSE_DNS_IMAGE`                | `--dns-image`           | ic-dns image                                                    |
+| `up`      | `INCUS_COMPOSE_EXTERNAL_HEALTHD`         | `--external-healthd`    | Use healthd but don't create/look it up                         |
+| `up`      | `INCUS_COMPOSE_HEALTHD_IMAGE`            | `--healthd-image`       | Healthd OCI image                                               |
+| `up`      | `INCUS_COMPOSE_HEALTHD_BINARY`           | `--healthd-binary`      | Local ic-healthd binary path                                    |
+| `up`      | `INCUS_COMPOSE_HEALTHD_INCUS`            | `--healthd-incus`       | Incus API URL for the sidecar                                   |
+| `up`      | `INCUS_COMPOSE_HEALTHD_NETWORK`          | `--healthd-network`     | Network for the sidecar                                         |
+| `up`      | `INCUS_COMPOSE_HEALTHD_SCOPE`            | `--healthd-scope`       | `global` or `project`                                           |
+| `up`      | `INCUS_COMPOSE_NETWORK_DRIVER`           | `--network-driver`      | Network driver (`auto`, `ovn`, `bridge`)                        |
+| `up`      | `INCUS_COMPOSE_NETWORK_UPLINK`           | `--network-uplink`      | Uplink network for OVN networks                                 |
+| `up`      | `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE`      | `--allow-local-storage` | Allow multi-replica or global deployment without shared storage |
+| `scale`   | `INCUS_COMPOSE_SCALE_NO_DEPS`            | `--no-deps`             | Don't start linked services                                     |
+| `scale`   | `INCUS_COMPOSE_SCALE_TIMEOUT`            | `--timeout`             | Timeout for stopping/starting a service                         |
+| `scale`   | `INCUS_COMPOSE_SCALE_DEPENDENCY_TIMEOUT` | `--dependency-timeout`  | Max wait for `service_healthy` depends_on                       |
+| `down`    | `INCUS_COMPOSE_DOWN_RMI`                 | `--rmi`                 | Remove images used by services                                  |
+| `down`    | `INCUS_COMPOSE_DOWN_IMAGES`              | `--images`              | Remove known images from the project                            |
+| `down`    | `INCUS_COMPOSE_DOWN_TIMEOUT`             | `--timeout`             | Timeout for stopping                                            |
+| `down`    | `INCUS_COMPOSE_DOWN_NO_DEPS`             | `--no-deps`             | Don't stop linked services                                      |
+| `down`    | `INCUS_COMPOSE_EXTERNAL_HEALTHD`         | `--external-healthd`    | Use healthd but don't look it up                                |
+| `down`    | `INCUS_COMPOSE_DOWN_NO_NETWORKS`         | `--no-networks`         | Don't touch networks                                            |
+
+`scale` also reads the `INCUS_COMPOSE_NO_HEALTHD`, `INCUS_COMPOSE_NO_DNS`,
+`INCUS_COMPOSE_EXTERNAL_HEALTHD` and `INCUS_COMPOSE_ALLOW_LOCAL_STORAGE` of
+`up`.
 
 `up --recreate` and `down --project`/`--volumes` have no variable - see the
 exceptions table in

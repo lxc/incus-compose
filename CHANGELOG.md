@@ -67,6 +67,9 @@ form.
   prompting for confirmation unless `-f`, stopping running instances first with
   `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
   docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
+- New `scale SERVICE=REPLICAS...` command sets the replica count of services
+  without touching unrelated ones; `--no-deps` leaves linked services alone. (by
+  @jochumdev)
 - `backup export -d DIR` writes a backup to files, with `--images` the project's
   images too, and `backup restore -d DIR` loads them on another host. (by
   @jochumdev)

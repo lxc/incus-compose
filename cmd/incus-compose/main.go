@@ -629,6 +629,7 @@ func newRootCommand() *cli.Command {
 		newStopCommand("stop", "Stop running services"),
 		newStopCommand("kill", "Force stop running services"),
 		newRestartCommand(),
+		newScaleCommand(),
 		newRunCommand(),
 		newPauseCommand(client.ActionPause),
 		newPauseCommand(client.ActionUnpause),
