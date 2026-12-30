@@ -10,7 +10,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lxc/incus/v7/shared/util"
 	"github.com/urfave/cli/v3"
+
+	"github.com/lxc/incus-compose/client"
+	"github.com/lxc/incus-compose/project"
 )
 
 // copyPath is one side of a cp argument: a path inside a service's instance
@@ -38,11 +42,60 @@ func instancePath(instance string, path string) string {
 	return instance + "/" + strings.TrimPrefix(path, "/")
 }
 
+// allServiceInstances returns every existing instance of a service, the ones
+// `run` created last.
+func allServiceInstances(ctx context.Context, c *client.Client, service string) ([]*client.Instance, error) {
+	conn, err := c.Connection()
+	if err != nil {
+		return nil, err
+	}
+
+	existing, err := conn.GetInstances(ctx, c.IncusProject(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	replicas, oneOffs := []*client.Instance{}, []*client.Instance{}
+	for _, e := range existing {
+		if e.Config[project.ServiceLabelKey] != service || util.IsTrue(e.Config[client.TempInstanceKey]) {
+			continue
+		}
+
+		r, err := c.Resource(client.KindInstance, e.Name, &client.InstanceConfig{})
+		if err != nil {
+			return nil, err
+		}
+
+		inst, ok := r.(*client.Instance)
+		if !ok {
+			continue
+		}
+
+		err = client.RunAction(ctx, inst, client.ActionEnsure)
+		if err != nil {
+			return nil, err
+		}
+
+		if util.IsTrue(e.Config[project.OneOffKey]) {
+			oneOffs = append(oneOffs, inst)
+		} else {
+			replicas = append(replicas, inst)
+		}
+	}
+
+	if len(replicas)+len(oneOffs) == 0 {
+		return nil, client.ErrNotFound.WithText("service instance not found")
+	}
+
+	return append(replicas, oneOffs...), nil
+}
+
 // newCpCommand implements `incus-compose cp` similar to `docker compose cp`.
 func newCpCommand(g *globalFlags) *cli.Command {
 	var index int
 	var archive bool
 	var followLink bool
+	var all bool
 
 	return &cli.Command{
 		Name:          "cp",
@@ -57,6 +110,12 @@ func newCpCommand(g *globalFlags) *cli.Command {
 				Value:       0,
 				Destination: &index,
 				Sources:     cli.EnvVars("INCUS_COMPOSE_CP_INDEX"),
+			},
+			&cli.BoolFlag{
+				Name:        "all",
+				Usage:       "Copy to all instances of the service, including those created by the run command; --index wins",
+				Destination: &all,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_CP_ALL"),
 			},
 			&cli.BoolFlag{
 				Name:        "archive",
@@ -110,46 +169,76 @@ func newCpCommand(g *globalFlags) *cli.Command {
 				service = dst.service
 			}
 
-			inst, err := serviceInstance(ctx, c, p, service, index)
-			if err != nil {
-				return err
-			}
-
-			// Recursive throughout: a directory needs it, a plain file does
-			// not mind, and it is what leaves a symlink a symlink as docker does.
-			iArgs := []string{"file", "", "--recursive"}
-			if followLink {
-				iArgs = append(iArgs, "--dereference")
-			}
-
-			if src.service != "" {
-				iArgs[1] = "pull"
-				iArgs = append(iArgs, instancePath(inst.IncusName(), src.path), dst.path)
-			} else {
-				iArgs[1] = "push"
-
-				// As with configs and secrets, a file lands owned by the
-				// instance's user rather than root; --archive keeps the source's.
-				if !archive {
-					iArgs = append(iArgs,
-						"--uid", strconv.FormatUint(inst.State().UID, 10),
-						"--gid", strconv.FormatUint(inst.State().GID, 10))
-				}
-
-				iArgs = append(iArgs, src.path, instancePath(inst.IncusName(), dst.path))
-			}
-
-			if g.DryRun {
-				execPath, err := exec.LookPath("incus")
+			var instances []*client.Instance
+			if all && !cmd.IsSet("index") {
+				instances, err = allServiceInstances(ctx, c, service)
 				if err != nil {
-					return errors.New("'incus' not found in PATH")
+					c.LogError("Getting the service's instances", "service", service, "error", err)
+					return errLogged.Wrap(err)
 				}
 
-				_, err = fmt.Fprintf(cmd.Root().Writer, "%s %s", execPath, strings.Join(iArgs, " "))
-				return err
+				// As in docker compose, a pull reads from one instance only.
+				if src.service != "" {
+					instances = instances[:1]
+				}
+			} else {
+				inst, err := serviceInstance(ctx, c, p, service, index)
+				if err != nil {
+					return err
+				}
+				instances = []*client.Instance{inst}
 			}
 
-			return runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(g.Remote), []string{"INCUS_PROJECT=" + c.IncusProject()}, iArgs...)
+			if src.path == "-" && len(instances) > 1 {
+				c.LogError("Standard input can only be copied to one instance", "instances", len(instances))
+				return errLogged.Wrap(errors.New("standard input can only be copied to one instance"))
+			}
+
+			var errs error
+			for _, inst := range instances {
+				// Recursive throughout: a directory needs it, a plain file does
+				// not mind, and it is what leaves a symlink a symlink as docker does.
+				iArgs := []string{"file", "", "--recursive"}
+				if followLink {
+					iArgs = append(iArgs, "--dereference")
+				}
+
+				if src.service != "" {
+					iArgs[1] = "pull"
+					iArgs = append(iArgs, instancePath(inst.IncusName(), src.path), dst.path)
+				} else {
+					iArgs[1] = "push"
+
+					// As with configs and secrets, a file lands owned by the
+					// instance's user rather than root; --archive keeps the source's.
+					if !archive {
+						iArgs = append(iArgs,
+							"--uid", strconv.FormatUint(inst.State().UID, 10),
+							"--gid", strconv.FormatUint(inst.State().GID, 10))
+					}
+
+					iArgs = append(iArgs, src.path, instancePath(inst.IncusName(), dst.path))
+				}
+
+				if g.DryRun {
+					execPath, err := exec.LookPath("incus")
+					if err != nil {
+						return errors.New("'incus' not found in PATH")
+					}
+
+					_, err = fmt.Fprintf(cmd.Root().Writer, "%s %s\n", execPath, strings.Join(iArgs, " "))
+					if err != nil {
+						return err
+					}
+					continue
+				}
+
+				// One instance failing does not keep the file from the others.
+				err = runIncus(ctx, cmd.Root().Writer, cmd.Root().ErrWriter, proxyRemote(g.Remote), []string{"INCUS_PROJECT=" + c.IncusProject()}, iArgs...)
+				errs = errors.Join(errs, err)
+			}
+
+			return errs
 		},
 	}
 }
