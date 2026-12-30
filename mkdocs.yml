@@ -12,8 +12,8 @@ exclude_docs: |
 
 theme:
   name: material
-  logo: branding/incus-compose-logo.svg
-  favicon: branding/incus-compose-logo.svg
+  logo: branding/incus-compose-icon.svg
+  favicon: branding/incus-compose-icon.svg
   palette:
     - scheme: slate
       primary: custom
