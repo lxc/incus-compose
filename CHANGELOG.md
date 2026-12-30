@@ -43,6 +43,10 @@ form.
 - New `images` and `volumes` commands list the images and named volumes the
   project's services use that the server holds, with table, compact and JSON
   output, `-q` and service filters. (by @jochumdev)
+- New `rm` command removes stopped service instances via `incus delete`,
+  prompting for confirmation unless `-f`, stopping running instances first with
+  `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
+  docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
 
 ### Changed
 
