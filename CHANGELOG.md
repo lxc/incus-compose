@@ -13,6 +13,13 @@ form.
 
 ## [Unreleased]
 
+### Added
+
+- Building an image shows upload progress - percent and bytes sent - while the
+  rootfs streams to Incus, so a build against a remote server no longer sits
+  silent for the whole upload. Builder output renders above the progress block
+  instead of tearing it, in `build` and `up` alike. (by @jochumdev)
+
 ### Changed
 
 - Published ports with `nat: true` and no host IP now listen on IPv6 as well as
