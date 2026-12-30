@@ -22,6 +22,13 @@ form.
   `logs --index`, `--timestamps/-t`, `--no-log-prefix` and `--tail/-n`,
   `ps --status` and `--filter`, `run --quiet-pull` and `--env-from-file`, and
   `up --quiet-pull`, `--no-log-prefix` and `--timestamps`. (by @jochumdev)
+- `--dry-run` is now a global flag. Commands shelling out to the incus CLI
+  (`exec`, `cp`, `top`, `events`, `port-forward`, `incus`) print the command
+  instead of running it; any other command warns and exits 0 without touching
+  the server. (by @jochumdev)
+- `logs` and `events` accept `--since` and `--until` for compatibility; both are
+  unsupported, print a warning when used, and are otherwise ignored. (by
+  @jochumdev)
 
 ### Changed
 

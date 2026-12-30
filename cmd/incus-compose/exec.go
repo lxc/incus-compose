@@ -27,10 +27,6 @@ func newExecCommand() *cli.Command {
 				Usage:   "Detached mode: Run command in the background",
 				Sources: cli.EnvVars("INCUS_COMPOSE_EXEC_DETACH"),
 			},
-			&cli.BoolFlag{
-				Name:  "dry-run",
-				Usage: "Execute command in dry run mode",
-			},
 			&cli.StringSliceFlag{
 				Name:    "env",
 				Aliases: []string{"e"},

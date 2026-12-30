@@ -38,10 +38,6 @@ func newTopCommand() *cli.Command {
 				Usage:   "Refresh delay in seconds, 10 at the lowest",
 				Sources: cli.EnvVars("INCUS_COMPOSE_TOP_REFRESH"),
 			},
-			&cli.BoolFlag{
-				Name:  "dry-run",
-				Usage: "Print the incus command instead of running it",
-			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			globalClient := client.New(ctx)

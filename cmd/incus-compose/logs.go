@@ -436,11 +436,28 @@ func newLogsCommand() *cli.Command {
 				Value:   "all",
 				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_TAIL"),
 			},
+			&cli.StringFlag{
+				Name:    "since",
+				Usage:   "Show logs since timestamp (accepted but not implemented)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_SINCE"),
+			},
+			&cli.StringFlag{
+				Name:    "until",
+				Usage:   "Show logs before timestamp (accepted but not implemented)",
+				Sources: cli.EnvVars("INCUS_COMPOSE_LOGS_UNTIL"),
+			},
 		},
 		Before: readOnly,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Bool("no-color") {
 				ctx = context.WithValue(ctx, noColorKey{}, true)
+			}
+
+			if cmd.IsSet("since") {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --since is not supported and will be ignored\n")
+			}
+			if cmd.IsSet("until") {
+				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: --until is not supported and will be ignored\n")
 			}
 
 			p, c, err := loadProject(ctx, cmd)
