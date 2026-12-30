@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mattn/go-isatty"
 	"github.com/urfave/cli/v3"
@@ -22,12 +24,20 @@ var (
 	errBackupNameAmbiguous = errors.New("multiple backups share this name; restore by timestamp")
 )
 
-// backupRestoreConfirm asks before overwriting live data.
-func backupRestoreConfirm(w io.Writer, timestamp string, volumes []string) (bool, error) {
-	_, err := fmt.Fprintf(w, "This overwrites %d volume(s) with the backup taken at %s: %s\n",
-		len(volumes), timestamp, strings.Join(volumes, ", "))
+// backupRestoreConfirm asks before overwriting live data. from names the
+// backup, and lost the volumes --down deletes that it does not hold.
+func backupRestoreConfirm(w io.Writer, from string, volumes []string, lost []string) (bool, error) {
+	_, err := fmt.Fprintf(w, "This overwrites %d volume(s) with the backup %s: %s\n",
+		len(volumes), from, strings.Join(volumes, ", "))
 	if err != nil {
 		return false, err
+	}
+
+	if len(lost) > 0 {
+		_, err = fmt.Fprintf(w, "It deletes %d volume(s) the backup does not hold: %s\n", len(lost), strings.Join(lost, ", "))
+		if err != nil {
+			return false, err
+		}
 	}
 
 	if !isatty.IsTerminal(os.Stdin.Fd()) {
@@ -60,6 +70,16 @@ func newBackupRestoreCommand() *cli.Command {
 				Name:  "name",
 				Usage: "Select backup by name instead of timestamp",
 			},
+			&cli.StringFlag{
+				Name:      "directory",
+				Aliases:   []string{"d"},
+				Usage:     "Restore the volumes and images `backup export` wrote to this directory",
+				TakesFile: true,
+			},
+			&cli.BoolFlag{
+				Name:  "down",
+				Usage: "Remove the project's containers, networks and volumes first",
+			},
 			&cli.StringSliceFlag{
 				Name:    "volume",
 				Usage:   "Restore only this volume (repeatable)",
@@ -80,9 +100,111 @@ func newBackupRestoreCommand() *cli.Command {
 				return errBackupNameRequired
 			}
 
-			p, c, err := loadProject(ctx, cmd)
+			dir := cmd.String("directory")
+
+			switch {
+			case dir != "" && cmd.Bool("name"):
+				return errors.New("--name selects a recorded backup, it does not go with --directory")
+			case cmd.Bool("down") && len(cmd.StringSlice("volume")) > 0:
+				return errors.New("--down is for the whole project, it does not go with --volume")
+			}
+
+			p, gc, err := loadCompose(ctx, cmd)
 			if err != nil {
 				return err
+			}
+
+			var (
+				bc           *client.Client
+				backupConfig client.BackupConfig
+				m            backupManifest
+				volumeFiles  []backupVolumeFile
+				imageFiles   []backupImageFile
+				services     []string
+				held         []string
+				from         string
+			)
+
+			if dir != "" {
+				volumeFiles, imageFiles, err = readBackupDir(dir)
+				if err != nil {
+					gc.LogError("Reading the exported backup", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				for _, v := range volumeFiles {
+					held = append(held, v.Volume)
+				}
+
+				services = cmd.Args().Slice()
+				for _, s := range services {
+					_, ok := p.Services[s]
+					if !ok {
+						return fmt.Errorf("no service %q; with --directory every argument is a service", s)
+					}
+				}
+
+				from = "in " + dir
+			} else {
+				bc, err = backupClient(gc, p.Name)
+				if err != nil {
+					gc.LogError("Getting the backup project", "error", err)
+					return errLogged.Wrap(err)
+				}
+				defer func() { _ = bc.Done() }()
+
+				backupConfig = resolveBackupConfig(cmd, p, bc)
+
+				manifests, err := readBackupManifests(ctx, bc, backupConfig)
+				if err != nil {
+					gc.LogError("Reading the backup manifests", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				if cmd.Bool("name") {
+					args := cmd.Args().Slice()
+					m, err = pickBackupManifestByName(manifests, args[0])
+					services = args[1:]
+				} else {
+					var timestamp string
+					timestamp, services = splitBackupArgs(manifests, cmd.Args().Slice())
+					m, err = pickBackupManifest(manifests, timestamp)
+				}
+				if err != nil {
+					gc.LogError("Finding the backup", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				backupConfig.Timestamp = m.Timestamp
+
+				for _, v := range m.Volumes {
+					held = append(held, v.Source.Name)
+				}
+
+				from = "taken at " + m.Timestamp
+			}
+
+			if cmd.Bool("down") && len(services) > 0 {
+				return errors.New("--down is for the whole project, it does not go with services")
+			}
+
+			created := false
+
+			c, err := ensureProject(gc, p)
+			if errors.Is(err, client.ErrNotFound) {
+				if cmd.Bool("dry-run") {
+					_, err = fmt.Fprintf(cmd.Root().Writer, "Would create the project %s and restore the backup %s: %s\n",
+						p.Name, from, strings.Join(held, ", "))
+
+					return err
+				}
+
+				created = true
+				c, err = ensureProject(gc, p, client.EnsureProjectWithCreate())
+			}
+			if err != nil {
+				gc.LogError("Getting the incus project", "error", err)
+				return errLogged.Wrap(err)
 			}
 
 			err = c.Open()
@@ -92,39 +214,21 @@ func newBackupRestoreCommand() *cli.Command {
 			}
 			defer func() { _ = c.Done() }()
 
-			backupConfig := resolveBackupConfig(cmd, p, c)
+			if created {
+				err = gc.UpdateProjectConfig(p.Name, map[string]string{storagePoolKey: c.Config().DefaultStoragePool})
+				if err != nil {
+					c.LogWarn("Persisting the storage pool", "error", err)
+				}
+			}
 
-			bc, err := backupClient(c)
+			adoptStoragePool(cmd, c)
+
+			// Clones look at what is there now, so that c starts from what --down left.
+			existing, err := existingVolumes(ctx, p, c.Clone())
 			if err != nil {
-				c.LogError("Getting the backup project", "error", err)
+				c.LogError("Reading the project's volumes", "error", err)
 				return errLogged.Wrap(err)
 			}
-			defer func() { _ = bc.Done() }()
-
-			manifests, err := readBackupManifests(ctx, bc, backupConfig)
-			if err != nil {
-				c.LogError("Reading the backup manifests", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			var m backupManifest
-			var services []string
-
-			if cmd.Bool("name") {
-				args := cmd.Args().Slice()
-				m, err = pickBackupManifestByName(manifests, args[0])
-				services = args[1:]
-			} else {
-				var timestamp string
-				timestamp, services = splitBackupArgs(manifests, cmd.Args().Slice())
-				m, err = pickBackupManifest(manifests, timestamp)
-			}
-			if err != nil {
-				c.LogError("Finding the backup", "error", err)
-				return errLogged.Wrap(err)
-			}
-
-			backupConfig.Timestamp = m.Timestamp
 
 			resources, err := p.Resources(ctx, c)
 			if err != nil {
@@ -132,44 +236,127 @@ func newBackupRestoreCommand() *cli.Command {
 				return errLogged.Wrap(err)
 			}
 
+			known, err := projectVolumeNames(ctx, p, c.Clone())
+			if err != nil {
+				c.LogError("Listing the project volumes", "error", err)
+				return errLogged.Wrap(err)
+			}
+
+			for _, name := range held {
+				if !slices.Contains(known, name) {
+					c.LogWarn("Skipping a volume that is not a named volume of the compose file", "volume", name)
+				}
+			}
+
 			myResources := filterResources(p, resources, filterResourcesArgs{
 				OnlyServices: services,
 				IncludeKinds: []client.Kind{client.KindStorageVolume},
 			})
 
-			volumes := restorableVolumes(m, myResources, cmd.StringSlice("volume"))
-			if len(volumes) == 0 {
+			volumes := restorableVolumes(held, myResources, cmd.StringSlice("volume"))
+			if len(volumes) == 0 && len(imageFiles) == 0 {
 				c.LogWarn("No volumes to restore found")
 				return nil
 			}
 
 			names := make([]string, 0, len(volumes))
+			overwritten := []string{}
+			blocked := []string{}
 			for _, v := range volumes {
 				names = append(names, v.IncusName())
+
+				_, exists := existing[v.IncusName()]
+				if !exists {
+					continue
+				}
+
+				overwritten = append(overwritten, v.IncusName())
+
+				// Incus creates a volume from a tarball, it does not overwrite one,
+				// and --down leaves external volumes alone.
+				if dir != "" && (v.Config.External || !cmd.Bool("down")) {
+					blocked = append(blocked, v.IncusName())
+				}
+			}
+
+			if len(blocked) > 0 {
+				err = fmt.Errorf("these volumes exist already: %s", strings.Join(blocked, ", "))
+				c.LogError("Refusing to restore from files", "error", err, "hint", "--down removes all but external ones")
+				return errLogged.Wrap(err)
+			}
+
+			// --down deletes the volumes, so what replaces them has to be there.
+			for _, v := range m.Volumes {
+				if !slices.Contains(names, v.Source.Name) {
+					continue
+				}
+
+				pool := v.Backup.Pool
+				if pool == "" {
+					pool = backupConfig.Pool
+				}
+
+				snapshots, err := client.BackupSnapshots(ctx, bc, pool, v.Backup.Name)
+				if err != nil {
+					c.LogError("Reading the backup volume", "volume", v.Backup.Name, "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				if !slices.Contains(snapshots, m.Timestamp) {
+					err = client.ErrBackupNotFound.WithText(v.Source.Name)
+					c.LogError("Checking the backup", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
+			for _, image := range imageFiles {
+				err = client.CheckImageImport(ctx, c, image.ImageExport)
+				if err != nil {
+					c.LogError("Checking the images", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
+			lost := []string{}
+			if cmd.Bool("down") {
+				for name, v := range existing {
+					if !v.Config.External && !slices.Contains(names, name) {
+						lost = append(lost, name)
+					}
+				}
+				slices.Sort(lost)
 			}
 
 			if cmd.Bool("dry-run") {
-				_, err = fmt.Fprintf(cmd.Root().Writer, "Would restore %d volume(s) from %s: %s\n",
-					len(names), m.Timestamp, strings.Join(names, ", "))
+				_, err = fmt.Fprintf(cmd.Root().Writer, "Would restore %d volume(s) and %d image(s) from the backup %s: %s\n",
+					len(names), len(imageFiles), from, strings.Join(names, ", "))
+				if err != nil || len(lost) == 0 {
+					return err
+				}
+
+				_, err = fmt.Fprintf(cmd.Root().Writer, "Would delete %d volume(s) the backup does not hold: %s\n",
+					len(lost), strings.Join(lost, ", "))
 
 				return err
 			}
 
-			running, err := runningInstances(ctx, p, c, services)
-			if err != nil {
-				c.LogError("Checking which services are running", "error", err)
-				return errLogged.Wrap(err)
+			if !cmd.Bool("down") {
+				running, err := runningInstances(ctx, p, c.Clone(), services)
+				if err != nil {
+					c.LogError("Checking which services are running", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				if len(running) > 0 {
+					c.LogError("Refusing to restore into running services",
+						"services", strings.Join(running, ", "), "hint", "incus-compose stop, or --down")
+
+					return errLogged.Wrap(errors.New("the services holding these volumes are running"))
+				}
 			}
 
-			if len(running) > 0 {
-				c.LogError("Refusing to restore into running services",
-					"services", strings.Join(running, ", "), "hint", "incus-compose stop")
-
-				return errLogged.Wrap(errors.New("the services holding these volumes are running"))
-			}
-
-			if !cmd.Bool("yes") {
-				ok, err := backupRestoreConfirm(cmd.Root().Writer, m.Timestamp, names)
+			if !cmd.Bool("yes") && !created && (cmd.Bool("down") || len(overwritten) > 0) {
+				ok, err := backupRestoreConfirm(cmd.Root().Writer, from, overwritten, lost)
 				if err != nil {
 					c.LogError("Confirming", "error", err)
 					return errLogged.Wrap(err)
@@ -181,6 +368,36 @@ func newBackupRestoreCommand() *cli.Command {
 				}
 			}
 
+			if cmd.Bool("down") && !created {
+				if gc.Restricted() {
+					p.ClientConfig.DNS.Disabled = true
+				}
+
+				// On a clone: down has its client ignore errors that matter below.
+				err = down(ctx, p, c.Clone(), downArgs{
+					Volumes:      true,
+					Timeout:      2 * time.Minute,
+					Workers:      cmd.Root().Int("workers"),
+					Debug:        cmd.Root().Bool("debug"),
+					Writer:       cmd.Root().ErrWriter,
+					Reverse:      true,
+					NoHealthd:    !healthdInUseByProject(gc, p),
+					NoDNS:        p.ClientConfig.DNS.Disabled,
+					ReportErrors: true,
+				})
+				if err != nil {
+					return err
+				}
+			}
+
+			for _, image := range imageFiles {
+				err = importBackupImage(ctx, c, dir, image, cmd.Root().Writer)
+				if err != nil {
+					c.LogError("Restoring the images", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
 			var progress *progressRenderer
 			if !cmd.Root().Bool("debug") {
 				progress = newProgressRenderer(cmd.Root().ErrWriter, progressMode(ctx), noColor(ctx), "restore")
@@ -188,10 +405,27 @@ func newBackupRestoreCommand() *cli.Command {
 				defer progress.Stop(c)
 			}
 
+			if dir != "" {
+				for _, v := range volumes {
+					i := slices.IndexFunc(volumeFiles, func(f backupVolumeFile) bool { return f.Volume == v.IncusName() })
+
+					err = importBackupVolume(ctx, v, filepath.Join(dir, volumeFiles[i].Files[0]))
+					if err != nil {
+						c.LogError("Restoring the volumes", "error", err)
+						return errLogged.Wrap(err)
+					}
+				}
+
+				return nil
+			}
+
 			stack := client.NewStack(c, client.StackWorkers(cmd.Root().Int("workers")))
 			for _, v := range volumes {
 				stack.Add(v)
 			}
+
+			// A volume that is missing is created by the restore.
+			c.IgnoreError(client.ActionEnsure, client.ErrNotFound)
 
 			err = stack.ForAction(client.ActionEnsure).Run(ctx, client.ActionEnsure)
 			if err != nil {
@@ -208,6 +442,82 @@ func newBackupRestoreCommand() *cli.Command {
 			return nil
 		},
 	}
+}
+
+// existingVolumes returns the project's volumes that exist, by Incus name.
+func existingVolumes(ctx context.Context, p *project.Project, c *client.Client) (map[string]*client.StorageVolume, error) {
+	resources, err := p.Resources(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+
+	volumes := map[string]*client.StorageVolume{}
+	for _, res := range resources {
+		for _, r := range res {
+			v, ok := r.(*client.StorageVolume)
+			if !ok {
+				continue
+			}
+
+			err = client.RunAction(ctx, v, client.ActionEnsure)
+			if errors.Is(err, client.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+
+			volumes[v.IncusName()] = v
+		}
+	}
+
+	return volumes, nil
+}
+
+// importBackupVolume creates a volume from an exported tarball.
+func importBackupVolume(ctx context.Context, v *client.StorageVolume, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+
+	return v.Import(ctx, f)
+}
+
+// importBackupImage loads an exported image into the project.
+func importBackupImage(ctx context.Context, c *client.Client, dir string, image backupImageFile, w io.Writer) error {
+	meta, err := os.Open(filepath.Join(dir, image.Files[0]))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = meta.Close() }()
+
+	// Not an *os.File: a nil one in the interface would not read as nil.
+	var rootfs io.Reader
+	if len(image.Files) > 1 {
+		f, err := os.Open(filepath.Join(dir, image.Files[1]))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+
+		rootfs = f
+	}
+
+	uploaded, err := client.ImportImage(ctx, c, image.ImageExport, meta, rootfs)
+	if err != nil {
+		return err
+	}
+
+	verb := "Restored"
+	if !uploaded {
+		verb = "Already have"
+	}
+
+	_, err = fmt.Fprintf(w, "%s image %s\n", verb, strings.Join(image.Aliases, ", "))
+
+	return err
 }
 
 // splitBackupArgs separates a leading timestamp from the service names. An
@@ -227,19 +537,14 @@ func splitBackupArgs(manifests []backupManifest, args []string) (string, []strin
 	return "", args
 }
 
-// restorableVolumes returns the ensured volumes the run covers, narrowed to
-// the names when any were given.
-func restorableVolumes(m backupManifest, resources map[string][]client.Resource, only []string) []*client.StorageVolume {
-	backed := make([]string, 0, len(m.Volumes))
-	for _, v := range m.Volumes {
-		backed = append(backed, v.Source.Name)
-	}
-
+// restorableVolumes returns the volumes among the backed up names, narrowed to
+// only when any were given.
+func restorableVolumes(backed []string, resources map[string][]client.Resource, only []string) []*client.StorageVolume {
 	volumes := []*client.StorageVolume{}
 	for _, res := range resources {
 		for _, r := range res {
 			v, ok := r.(*client.StorageVolume)
-			if !ok || !slices.Contains(backed, r.IncusName()) {
+			if !ok || v.Config.HostPath != "" || !slices.Contains(backed, r.IncusName()) {
 				continue
 			}
 

@@ -43,5 +43,5 @@ imports the upstream client.
 - `a27828aca1`, `4269b6f210` (strip websocket secrets from events/queries):
   `iclient` already reads `fds` from the synchronous create response and does
   not do migrations.
-- OIDC, OCI unpack, simplestreams, backups, migrations, `skipEvents`: Outside
-  `iclient` scope.
+- OIDC, OCI unpack, simplestreams, instance backups, migrations, `skipEvents`:
+  Outside `iclient` scope.

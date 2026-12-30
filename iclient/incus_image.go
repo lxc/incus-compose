@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -78,7 +79,7 @@ func (c *Connection) CreateImage(ctx context.Context, project string, image api.
 
 	// A unified image is one tarball; a split one needs the two parts named.
 	if args.RootfsFile == nil {
-		return c.asyncUpload(ctx, project, incusImagesPath, args.MetaFile, "application/octet-stream", header)
+		return c.asyncUpload(ctx, project, incusImagesPath, nil, args.MetaFile, "application/octet-stream", header)
 	}
 
 	reader, writer := io.Pipe()
@@ -89,7 +90,7 @@ func (c *Connection) CreateImage(ctx context.Context, project string, image api.
 		_ = writer.CloseWithError(writeImageParts(form, args))
 	}()
 
-	return c.asyncUpload(ctx, project, incusImagesPath, reader, form.FormDataContentType(), header)
+	return c.asyncUpload(ctx, project, incusImagesPath, nil, reader, form.FormDataContentType(), header)
 }
 
 // imageUploadHeader carries what an upload cannot put in the body, the body
@@ -166,6 +167,51 @@ func writeImageParts(form *multipart.Writer, args *ImageCreateArgs) error {
 	}
 
 	return form.Close()
+}
+
+// CreateImageAlias points a new alias at an image the project already has.
+func (c *Connection) CreateImageAlias(ctx context.Context, project string, alias api.ImageAliasesPost) error {
+	_, _, err := c.do(ctx, project, http.MethodPost, incusImagesPath+"/aliases", nil, alias, "")
+
+	return err
+}
+
+// ExportImage downloads an image and hands its files to part in upload order,
+// the metadata before the rootfs. A unified image is one file with no field.
+func (c *Connection) ExportImage(ctx context.Context, project string, fingerprint string, part func(field string, filename string, content io.Reader) error) error {
+	resp, err := c.doRaw(ctx, project, http.MethodGet, incusImagesPath+"/"+url.PathEscape(fingerprint)+"/export", nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	mediaType, params, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" {
+		_, disposition, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+		if err != nil {
+			return fmt.Errorf("exporting image %q: reading the file name: %w", fingerprint, err)
+		}
+
+		return part("", disposition["filename"], resp.Body)
+	}
+
+	form := multipart.NewReader(resp.Body, params["boundary"])
+
+	for {
+		file, err := form.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("exporting image %q: %w", fingerprint, err)
+		}
+
+		err = part(file.FormName(), file.FileName(), file)
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // UpdateImage replaces an image's configuration.

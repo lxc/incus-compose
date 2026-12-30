@@ -55,6 +55,11 @@ form.
 - Bind mounts accept `x-incus-compose.sync: true`, an alternative to `seed` that
   makes the volume a mirror of the source directory: `up`, `start` and `watch`
   also delete everything that is not in the source. (by @jochumdev)
+- `backup export -d DIR` writes a backup to files, with `--images` the project's
+  images too, and `backup restore -d DIR` loads them on another host. (by
+  @jochumdev)
+- `backup restore --down` runs `down --volumes` first, and `backup restore`
+  creates a missing project and missing volumes. (by @jochumdev)
 
 ### Changed
 
@@ -65,6 +70,8 @@ form.
   compare an artifact hash. An upload replaces the image, and `up --build`
   recreates the services using it. Images built by older versions upload once to
   record the new fingerprint. (by @jochumdev)
+- `backup create` no longer copies seeded bind mounts, whose data is on the
+  host. (by @jochumdev)
 
 ### Fixed
 
