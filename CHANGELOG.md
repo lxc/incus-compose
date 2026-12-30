@@ -77,6 +77,8 @@ form.
   `run --interactive/-i`, `config --models`, `--no-interpolate`,
   `--no-normalize`, `--no-consistency`, `--no-path-resolution` and
   `--no-env-resolution`, and the global `--parallel`. (by @jochumdev)
+- `cp --all` copies to every instance of the service, those created by `run`
+  included. (by @jochumdev)
 - The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
   `config` are accepted; the unsupported ones print a warning. So do the
   commands `attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats`

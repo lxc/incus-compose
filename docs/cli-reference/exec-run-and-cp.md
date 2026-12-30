@@ -151,6 +151,7 @@ incus-compose cp [options] SRC_PATH|- SERVICE:DEST_PATH
 | Option                | Description                                                          |
 | --------------------- | -------------------------------------------------------------------- |
 | `--index`             | Index of the container if service has multiple replicas (default: 0) |
+| `--all`               | Copy to all instances of the service, `run` ones included            |
 | `-a`, `--archive`     | Keep the source's uid/gid instead of the instance's                  |
 | `-L`, `--follow-link` | Always follow symbolic links in `SRC_PATH`                           |
 | `--dry-run`           | Print the `incus` command instead of running it                      |
@@ -173,6 +174,11 @@ Like `exec`, and unlike `docker compose cp`, a pushed file is owned by the
 instance's user rather than root - a 0400 file owned by root is unreadable to
 the non-root user most OCI images run as. `--archive` keeps whatever the source
 had.
+
+Without `--all`, `cp` copies to one instance, where `docker compose cp` copies
+to every replica. With it, every existing instance of the service gets the
+files, stopped ones and those `run` created included. Copying from a service
+always reads from a single instance. `--index` wins over `--all`.
 
 `cp` shells out to your local `incus` client and targets the instance via
 `INCUS_PROJECT`.
@@ -216,6 +222,7 @@ and the flags that deliberately have none.
 | `exec`              | `INCUS_COMPOSE_EXEC_GROUP`        | `--group`, `-g`         | Run the command as this group                 |
 | `exec`              | `INCUS_COMPOSE_EXEC_WORKDIR`      | `--workdir`, `-w`       | Path to workdir directory                     |
 | `cp`                | `INCUS_COMPOSE_CP_INDEX`          | `--index`               | Replica index if service is scaled            |
+| `cp`                | `INCUS_COMPOSE_CP_ALL`            | `--all`                 | Copy to all instances                         |
 | `cp`                | `INCUS_COMPOSE_CP_ARCHIVE`        | `--archive`, `-a`       | Keep the source's uid/gid                     |
 | `cp`                | `INCUS_COMPOSE_CP_FOLLOW_LINK`    | `--follow-link`, `-L`   | Always follow symlinks in SRC_PATH            |
 
