@@ -356,16 +356,18 @@ flowchart TD
     INC -->|yes| COPY[copy cache to project]
     INC -->|no| BUILD
 
-    BUILD --> IMP["import into the cache,<br/>unless no_cache: true"]
+    BUILD --> HASH{"stored fingerprint matches?"}
+    HASH -->|yes| COPY
+    HASH -->|no| IMP["import into the cache,<br/>unless no_cache: true"]
     IMP --> COPY
     COPY --> USE
 ```
 
-| Command                       | Behavior                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------- |
-| `incus-compose up`            | Build only on a cache miss. Copy from the cache when the alias is already there.   |
-| `incus-compose up --build`    | Force rebuild, replacing the cached image, and recreate the instances that use it. |
-| `incus-compose up --no-build` | Never build. Fail if a required built image is missing.                            |
+| Command                       | Behavior                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `incus-compose up`            | Build only on a cache miss. Copy from the cache when the alias is already there. |
+| `incus-compose up --build`    | Force rebuild; skip upload and recreation when the fingerprint matches.          |
+| `incus-compose up --no-build` | Never build. Fail if a required built image is missing.                          |
 
 In practice: the first `up` anywhere builds, and every `up` after that - in the
 same project or a different one - copies from the cache. `--build` is how you
@@ -374,10 +376,21 @@ pick up changes to your Dockerfile or context.
 ## What --build recreates
 
 An instance is created from an image, so replacing the image leaves the running
-instance on the old one. `--build` therefore deletes and recreates the instances
-of every service whose image it rebuilt - including a service that only
-_consumes_ an image another service builds, since the rebuild replaces its image
-just the same:
+instance on the old one. Standard Docker, Podman, and Buildah builds compare the
+OCI digest reported by the builder. Custom builders compare a hash of the rootfs
+tar and OCI config. A matching fingerprint skips the upload and leaves instances
+alone. An upload replaces the image and recreates the instances of every service
+using it - including a service that only _consumes_ an image another service
+builds.
+
+For standard builders, incus-compose uses the existing `SOURCE_DATE_EPOCH` or
+the newest build-input file mtime when it is unset. An empty context falls back
+to `315532800` (1980-01-01). Podman and Buildah also receive
+`--source-date-epoch` and `--rewrite-timestamp`, keeping the OCI digest stable.
+Timestamps older than the epoch are preserved; newer generated timestamps are
+clamped to it.
+
+For example:
 
 ```yaml
 services:

@@ -14,7 +14,7 @@ incus-compose up [SERVICE...]
 | `--recreate`            | Recreate containers even if they exist                                                                                                                                                     |
 | `--no-start`            | Don't start containers after creating; implies `--detach`                                                                                                                                  |
 | `--pull`                | Pull policy: `always` (refresh from the registry), `missing`/`policy` (use the store if present), `never` (never contact a registry; fail when the image is not stored); default: `policy` |
-| `--build`               | Rebuild build-configured service images before starting containers, recreating the instances that use them                                                                                 |
+| `--build`               | Rebuild build-configured service images; skip upload and recreation when the fingerprint matches                                                                                           |
 | `--no-build`            | Do not build images; fail if a required built image is missing                                                                                                                             |
 | `--builder`             | Preferred builder, binary name or absolute path; empty for auto-detect                                                                                                                     |
 | `--no-deps`             | Don't start linked services (depends_on)                                                                                                                                                   |
@@ -42,10 +42,11 @@ from.
 
 For services with `build:`, `up` builds missing images by default. Use `--build`
 to force a rebuild or `--no-build` to require the image to already exist.
-`--build` also recreates the instances of the services whose image it rebuilt -
-a rebuilt image only reaches an instance created from it again. Every other
-service is left alone; `--recreate` is how you recreate the whole project. See
-[Builds](../builds.md) for details.
+`--build` compares the builder's OCI fingerprint, or an artifact hash for custom
+builders, with the stored image. A matching fingerprint skips the upload and
+leaves instances alone. An upload replaces the image and recreates the services
+using it; every other service is left alone. `--recreate` is how you recreate
+the whole project. See [Builds](../builds.md) for details.
 
 `up` recreates on the same rule whenever the image a service names in the
 project is no longer the one its instance was created from: the instance is torn

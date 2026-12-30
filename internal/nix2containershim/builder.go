@@ -15,7 +15,7 @@ import (
 // Artifacts carries the built rootfs archive and image configuration.
 type Artifacts struct {
 	// Rootfs is the opened rootfs tar archive. The caller must close it when done.
-	Rootfs io.ReadCloser
+	Rootfs io.ReadSeekCloser
 	// RootfsPath is the local filesystem path to the rootfs tar archive.
 	RootfsPath string
 	// Config is the loosely-decoded image configuration (suitable for parseImageConfig).

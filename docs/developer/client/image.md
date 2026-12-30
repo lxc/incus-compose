@@ -234,16 +234,19 @@ flowchart TD
     ST[store = cache ?? project] --> LK[[lock alias in store]]
 
     LK --> POL{--build?}
-    POL -->|yes| DEL
+    POL -->|yes| BUILD[run builder and compare fingerprint]
     POL -->|no| A1
-    DEL[delete from store and project] --> A1
+    BUILD --> HASH{same fingerprint?}
+    HASH -->|yes| UL
+    HASH -->|no| DEL[delete from store]
+    DEL --> MAKE
 
     A1{alias present in store?}
     A1 -->|yes| UL
     A1 -->|no| GATE{source usable?<br/>create allowed, policy != never}
     GATE -->|no| ERRU[[unlock]]
     ERRU --> ERR([hard failure])
-    GATE -->|yes| MAKE[materialize into store:<br/>build, or copy from registry]
+    GATE -->|yes| MAKE[materialize into store:<br/>upload build, or copy from registry]
     MAKE --> OCI[extract OCI config,<br/>persist as image properties]
     OCI --> UL
 
@@ -484,9 +487,17 @@ server pulls from keeps the image it has rather than failing the run.
 ## Built Images
 
 A build source differs from a registry source only inside hop A: instead of
-pointing the server at a remote, the builder runs and its rootfs/metadata
-tarballs are uploaded into the store. Everything around it - the store-hit
-check, the lock, the OCI extraction, hop B - is the same code.
+pointing the server at a remote, the builder runs. Standard builders return the
+OCI digest from inspect (`Digest`, with `ImageID` and `Id` as fallbacks). The
+Docker builder uses the configured `SOURCE_DATE_EPOCH` or derives one from the
+newest build-input file mtime before creating temporary files. Podman and
+Buildah receive `--source-date-epoch` and `--rewrite-timestamp`; an empty
+context uses `315532800`. Custom builders return no fingerprint and use a
+SHA-256 of the architecture, rootfs tar, and OCI config. The result is compared
+with the stored image's `user.incus-compose.build-hash` property. A match reuses
+the image without an upload; a mismatch or missing property takes the
+delete/upload path and stamps the new fingerprint. The property survives OCI
+extraction and hop B.
 
 That is what makes "build once, use many" work with `build:` left in the compose
 file. The first `up` anywhere misses the store and builds; every project after

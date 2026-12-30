@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -216,7 +217,7 @@ func TestBuildArgs_Podman(t *testing.T) {
 		NoCache:    true,
 		Pull:       false,
 	}
-	args := buildArgs(true, cfg, "ic-compose-build-test", "/tmp/out.tar")
+	args := buildArgs(true, cfg, "ic-compose-build-test", "/tmp/out.tar", defaultSourceDateEpoch)
 	require.Contains(t, args, "build")
 	require.Contains(t, args, "--tag")
 	require.Contains(t, args, "ic-compose-build-test")
@@ -232,14 +233,18 @@ func TestBuildArgs_Podman(t *testing.T) {
 	require.Contains(t, args, "--no-cache")
 	require.Contains(t, args, "--format")
 	require.Contains(t, args, "docker")
+	require.Contains(t, args, "--source-date-epoch")
+	require.Contains(t, args, defaultSourceDateEpoch)
+	require.Contains(t, args, "--rewrite-timestamp")
 	require.Contains(t, args, "type=tar,dest=/tmp/out.tar")
 	require.NotContains(t, args, "buildx")
 }
 
 func TestBuildArgs_PodmanRemote(t *testing.T) {
 	t.Parallel()
-	args := buildArgs(true, &BuildConfig{Context: "/path/to/ctx"}, "ic-compose-build-test", "")
+	args := buildArgs(true, &BuildConfig{Context: "/path/to/ctx"}, "ic-compose-build-test", "", defaultSourceDateEpoch)
 	require.NotContains(t, args, "--output")
+	require.Contains(t, args, "--rewrite-timestamp")
 	require.Equal(t, "/path/to/ctx", args[len(args)-1])
 }
 
@@ -339,11 +344,13 @@ func TestBuildArgs_Docker(t *testing.T) {
 		Context: "/path/to/ctx",
 		Pull:    true,
 	}
-	args := buildArgs(false, cfg, "ic-compose-build-test", "/tmp/out.tar")
+	args := buildArgs(false, cfg, "ic-compose-build-test", "/tmp/out.tar", defaultSourceDateEpoch)
 	require.Contains(t, args, "buildx")
 	require.Contains(t, args, "build")
 	require.Contains(t, args, "--pull")
 	require.NotContains(t, args, "--no-cache")
+	require.NotContains(t, args, "--source-date-epoch")
+	require.NotContains(t, args, "--rewrite-timestamp")
 }
 
 func TestTempFile_Close(t *testing.T) {
@@ -595,7 +602,7 @@ case "$1" in
 info) %s ;;
 create) echo cid ;;
 export) %s ;;
-inspect) echo '[{"Config":{"Cmd":["sh"]}}]' ;;
+inspect) echo '[{"Id":"sha256:podman","Config":{"Cmd":["sh"]}}]' ;;
 esac
 `, logPath, info, export)
 	path := filepath.Join(dir, "podman")
@@ -613,6 +620,157 @@ func podmanCalls(t *testing.T, logPath string) []string {
 
 func callIndex(calls []string, prefix string) int {
 	return slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
+}
+
+func TestSourceDateEpoch(t *testing.T) {
+	write := func(t *testing.T, path string, mtime time.Time) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte("x"), 0o644))
+		require.NoError(t, os.Chtimes(path, mtime, mtime))
+	}
+
+	t.Run("existing environment wins", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "12345")
+		epoch, err := sourceDateEpoch(&BuildConfig{Context: filepath.Join(t.TempDir(), "missing")})
+		require.NoError(t, err)
+		require.Equal(t, "12345", epoch)
+	})
+
+	t.Run("newest context file", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "")
+		dir := t.TempDir()
+		older := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		newer := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
+		write(t, filepath.Join(dir, "older"), older)
+		write(t, filepath.Join(dir, "newer"), newer)
+
+		epoch, err := sourceDateEpoch(&BuildConfig{Context: dir})
+		require.NoError(t, err)
+		require.Equal(t, strconv.FormatInt(newer.Unix(), 10), epoch)
+	})
+
+	t.Run("dockerfile outside context", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "")
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "input"), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+		dockerfile := filepath.Join(t.TempDir(), "Dockerfile")
+		newer := time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)
+		write(t, dockerfile, newer)
+
+		epoch, err := sourceDateEpoch(&BuildConfig{Context: dir, Dockerfile: dockerfile})
+		require.NoError(t, err)
+		require.Equal(t, strconv.FormatInt(newer.Unix(), 10), epoch)
+	})
+
+	t.Run("inline dockerfile is ignored", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "")
+		dir := t.TempDir()
+		mtime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		write(t, filepath.Join(dir, "input"), mtime)
+
+		epoch, err := sourceDateEpoch(&BuildConfig{Context: dir, Dockerfile: "/missing/Dockerfile", DockerfileInline: "FROM scratch"})
+		require.NoError(t, err)
+		require.Equal(t, strconv.FormatInt(mtime.Unix(), 10), epoch)
+	})
+
+	t.Run("empty context uses default", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "")
+		epoch, err := sourceDateEpoch(&BuildConfig{Context: t.TempDir()})
+		require.NoError(t, err)
+		require.Equal(t, defaultSourceDateEpoch, epoch)
+	})
+
+	t.Run("missing context fails", func(t *testing.T) {
+		t.Setenv("SOURCE_DATE_EPOCH", "")
+		_, err := sourceDateEpoch(&BuildConfig{Context: filepath.Join(t.TempDir(), "missing")})
+		require.Error(t, err)
+	})
+}
+
+func TestDockerBuilderFingerprint(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		builder   string
+		inspect   string
+		epoch     string
+		want      string
+		wantEpoch string
+		wantErr   string
+	}{
+		{
+			name:      "buildah digest",
+			builder:   "buildah",
+			inspect:   `{"Digest":"sha256:buildah","ImageID":"ignored","OCIv1":{"config":{"Cmd":["sh"]}}}`,
+			want:      "sha256:buildah",
+			wantEpoch: defaultSourceDateEpoch,
+		},
+		{
+			name:      "buildah image ID fallback and existing epoch",
+			builder:   "buildah",
+			inspect:   `{"ImageID":"sha256:image-id","OCIv1":{"config":{"Cmd":["sh"]}}}`,
+			epoch:     "12345",
+			want:      "sha256:image-id",
+			wantEpoch: "12345",
+		},
+		{
+			name:      "podman digest",
+			builder:   "podman",
+			inspect:   `[{"Digest":"sha256:podman","Id":"ignored","Config":{"Cmd":["sh"]}}]`,
+			want:      "sha256:podman",
+			wantEpoch: defaultSourceDateEpoch,
+		},
+		{
+			name:      "docker ID fallback",
+			builder:   "docker",
+			inspect:   `[{"Id":"sha256:docker","Config":{"Cmd":["sh"]}}]`,
+			want:      "sha256:docker",
+			wantEpoch: defaultSourceDateEpoch,
+		},
+		{
+			name:      "missing fingerprint",
+			builder:   "docker",
+			inspect:   `[{"Config":{"Cmd":["sh"]}}]`,
+			wantEpoch: defaultSourceDateEpoch,
+			wantErr:   "returned no OCI fingerprint",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("SOURCE_DATE_EPOCH", tt.epoch)
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "epoch")
+			builder := filepath.Join(dir, tt.builder)
+			script := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+build|buildx) printf '%%s' "$SOURCE_DATE_EPOCH" > %q ;;
+info) echo false ;;
+inspect) printf '%%s\n' '%s' ;;
+esac
+`, logPath, tt.inspect)
+			err := os.WriteFile(builder, []byte(script), 0o755)
+			require.NoError(t, err)
+
+			wantEpoch := tt.wantEpoch
+			if tt.epoch == "" {
+				info, err := os.Stat(builder)
+				require.NoError(t, err)
+				wantEpoch = strconv.FormatInt(info.ModTime().Unix(), 10)
+			}
+
+			client := &Client{logger: slog.Default()}
+			artifacts, err := dockerBuilder(builder)(t.Context(), client, &BuildConfig{Context: dir}, "img", "x86_64", io.Discard, io.Discard)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, artifacts.Rootfs.Close())
+			require.Equal(t, tt.want, artifacts.Fingerprint)
+
+			epoch, err := os.ReadFile(logPath)
+			require.NoError(t, err)
+			require.Equal(t, wantEpoch, string(epoch))
+		})
+	}
 }
 
 func TestDockerBuilder_PodmanRemoteExports(t *testing.T) {

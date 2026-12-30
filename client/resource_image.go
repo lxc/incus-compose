@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1127,6 +1129,42 @@ func (r *Image) buildImage(ctx context.Context, c *Client, args Options) error {
 	}
 	defer r.client.WarnError(artifacts.Rootfs.Close, "Failure during close")
 
+	buildHash := artifacts.Fingerprint
+	if buildHash == "" {
+		payload, err := json.Marshal(struct {
+			Arch       string          `json:"arch"`
+			Config     *ociImageConfig `json:"config"`
+			ConfigJSON json.RawMessage `json:"config_json"`
+		}{
+			Arch:       r.arch,
+			Config:     artifacts.Config,
+			ConfigJSON: artifacts.ConfigJSON,
+		})
+		if err != nil {
+			return ErrCreate.WithText("hashing built image").Wrap(err)
+		}
+
+		_, err = artifacts.Rootfs.Seek(0, io.SeekStart)
+		if err != nil {
+			return ErrCreate.WithText("hashing built image").Wrap(err)
+		}
+
+		hash := sha256.New()
+		// JSON cannot contain a literal zero byte, so it separates the payload from the tar.
+		_, _ = hash.Write(append(payload, 0))
+		_, err = io.Copy(hash, artifacts.Rootfs)
+		if err != nil {
+			return ErrCreate.WithText("hashing built image").Wrap(err)
+		}
+
+		_, err = artifacts.Rootfs.Seek(0, io.SeekStart)
+		if err != nil {
+			return ErrCreate.WithText("hashing built image").Wrap(err)
+		}
+
+		buildHash = fmt.Sprintf("%x", hash.Sum(nil))
+	}
+
 	meta, metaSize, err := buildMetadataTar(r.incusName, r.arch, artifacts.ConfigJSON)
 	if err != nil {
 		return ErrCreate.WithText("building image metadata").Wrap(err)
@@ -1145,6 +1183,7 @@ func (r *Image) buildImage(ctx context.Context, c *Client, args Options) error {
 		metaSize:   metaSize,
 		rootfs:     artifacts.Rootfs,
 		rootfsSize: artifacts.RootfsSize,
+		hash:       buildHash,
 	}, artifacts.Config)
 	if err != nil {
 		return err
@@ -1170,18 +1209,23 @@ type imageTarget struct {
 	logName string
 }
 
+const buildHashKey = "user.incus-compose.build-hash"
+
 // imageUpload is the payload importBuilt streams to Incus: the metadata and
-// rootfs tar streams and their sizes in bytes, 0 when unknown.
+// rootfs tar streams, their sizes in bytes (0 when unknown), and the build hash.
 type imageUpload struct {
 	meta       io.Reader
 	metaSize   int64
 	rootfs     io.Reader
 	rootfsSize int64
+	hash       string
 }
 
-// importBuilt imports a built rootfs into the store, holding the per-alias lock
-// for that alone: the builder ran unlocked, so a stuck build blocks nobody else.
+// importBuilt imports a built rootfs into the store unless the same content is
+// already there, holding the per-alias lock for that alone: the builder ran
+// unlocked, so a stuck build blocks nobody else.
 func (r *Image) importBuilt(ctx context.Context, args Options, target imageTarget, upload imageUpload, ociCfg *ociImageConfig) (*incusApi.ImageAliasesEntry, error) {
+	r.created = false
 	r.client.LogDebug("Taking the image build lock", "resource", r)
 
 	release, err := r.lockStore(ctx)
@@ -1191,9 +1235,25 @@ func (r *Image) importBuilt(ctx context.Context, args Options, target imageTarge
 
 	defer release()
 
-	stale, _, err := target.conn.GetImageAlias(ctx, target.project, target.alias, nil)
+	existing, eTag, err := target.conn.GetImageAlias(ctx, target.project, target.alias, nil)
 	if err == nil {
-		err = deleteImage(ctx, target.conn, target.project, stale.Target)
+		img, _, getErr := target.conn.GetImage(ctx, target.project, existing.Target, nil)
+		if getErr != nil {
+			return nil, ErrCreate.WithText("reading the image from " + target.logName).Wrap(getErr)
+		}
+
+		if img.Properties[buildHashKey] == upload.hash {
+			r.updateState(func(s *ImageState) {
+				s.IncusAlias = existing
+				s.ETag = eTag
+				s.Size = img.Size
+				ociReadProperties(s, img.Properties)
+			})
+
+			return existing, nil
+		}
+
+		err = deleteImage(ctx, target.conn, target.project, existing.Target)
 		if err != nil {
 			return nil, ErrCreate.WithText("while removing the image from the " + target.logName).Wrap(err)
 		}
@@ -1213,7 +1273,8 @@ func (r *Image) importBuilt(ctx context.Context, args Options, target imageTarge
 	}
 
 	op, err := target.conn.CreateImage(ctx, target.project, incusApi.ImagesPost{
-		Aliases: []incusApi.ImageAlias{{Name: target.alias}},
+		ImagePut: incusApi.ImagePut{Properties: map[string]string{buildHashKey: upload.hash}},
+		Aliases:  []incusApi.ImageAlias{{Name: target.alias}},
 	}, &iclient.ImageCreateArgs{
 		MetaFile:   progress.Wrap(upload.meta),
 		MetaName:   "metadata.tar",
