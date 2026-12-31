@@ -11,98 +11,70 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
-## [v1.6.0] - Unreleased
+## [v1.6.0-beta.1] - 2026-12-31
 
 ### Added
 
-- Docker Compose compatible flags: `restart --no-deps`, `version --format/-f`
-  and `--short`, `pull --quiet/-q`, `--no-color` on `up`, `down`, `start`,
-  `stop`, `kill`, `restart`, `pause`, `unpause`, `logs` and `run`,
-  `--remove-orphans` on `kill` and `run`, `--dry-run` on `top` and `events`,
-  `logs --index`, `--timestamps/-t`, `--no-log-prefix` and `--tail/-n`,
-  `ps --status` and `--filter`, `run --quiet-pull` and `--env-from-file`, and
-  `up --quiet-pull`, `--no-log-prefix` and `--timestamps`. (by @jochumdev)
-- `--dry-run` is now a global flag. Commands shelling out to the incus CLI
-  (`exec`, `cp`, `top`, `events`, `port-forward`, `incus`) print the command
-  instead of running it; any other command warns and exits 0 without touching
-  the server. (by @jochumdev)
-- `logs` and `events` accept `--since` and `--until` for compatibility; both are
-  unsupported, print a warning when used, and are otherwise ignored. (by
+- **Docker Compose compatibility.** Many more commands and flags of Docker
+  Compose work now. Those that cannot be supported are accepted with a warning,
+  or refused where ignoring them would mislead, as `commit`, `export`,
+  `publish`, `push` and `up --exit-code-from`. See the
+  [CLI Reference](https://incus-compose.org/compose/cli-reference). (by
   @jochumdev)
-- `build --quiet/-q` suppresses the builder's progress output; a failed build
-  still prints the builder's error output. (by @jochumdev)
-- `ps --orphans` lists instances not defined in the Compose file; such true
-  orphans are now hidden by default, as in docker compose ps. One-offs keep
-  showing and naming their service, and both now print their image. (by
+  - New commands: `create`, `images`, `rm`, `scale`, `volumes` and `watch`.
+  - `up`: `--force-recreate`, `--no-recreate`, `--attach`, `--no-attach`,
+    `--watch`, `--quiet-pull`, `--quiet-build`, `--no-log-prefix` and
+    `--timestamps`.
+  - `run`: `--interactive`, `--env-from-file`, `--remove-orphans`, `--quiet`,
+    `--quiet-pull` and `--quiet-build`.
+  - `build`: `--build-arg`, `--with-dependencies` and `--quiet`.
+  - `logs`: `--index`, `--tail`, `--timestamps` and `--no-log-prefix`.
+  - `ps`: `--status`, `--filter`, `--orphans` and `--no-trunc`.
+  - `config`: `--models` and the `--no-*` flags, such as `--no-interpolate`.
+  - Others: `restart --no-deps`, `kill --remove-orphans`, `pull --quiet`,
+    `version --format` and `--short`, `--no-color` on most commands, and the
+    global `--parallel`.
+- `watch` and `up --watch` sync, rebuild or restart services when files change,
+  as `develop.watch` says. They also follow file-backed configs, secrets and
+  seeded bind mounts. (by @jochumdev)
+- Bind mounts accept `x-incus-compose.sync: true`, which works like `seed` but
+  also deletes from the volume what is gone from the source directory. (by
   @jochumdev)
-- `ps` ellipsizes long cells to the terminal width, as docker compose ps does;
-  `--no-trunc` disables it, and piped output is never truncated. (by @jochumdev)
-- `run --quiet/-q` suppresses progress output, as docker compose run does; the
-  command's own output and the detach-mode instance name still print.
-  `run --quiet-build` suppresses the builder's progress output. (by @jochumdev)
-- New `images` and `volumes` commands list the images and named volumes the
-  project's services use that the server holds, with table, compact and JSON
-  output, `-q` and service filters. (by @jochumdev)
-- New `rm` command removes stopped service instances via `incus delete`,
-  prompting for confirmation unless `-f`, stopping running instances first with
-  `-s`, and printing the commands with `--dry-run`. One-offs are kept, as in
-  docker compose rm; `-v` is accepted but unsupported. (by @jochumdev)
-- New `watch` command and `up --watch/-w` support all `develop.watch` actions,
-  filters and replicas. File-backed configs, secrets and seeded files are
-  watched too: file changes restart and rehash consumers, while directory seed
-  volumes are ensured and restarted with backoff and without restarting the
-  consumer. `up --quiet-build` suppresses builder progress. (by @jochumdev)
-- Bind mounts accept `x-incus-compose.sync: true`, an alternative to `seed` that
-  makes the volume a mirror of the source directory: `up`, `start` and `watch`
-  also delete everything that is not in the source. (by @jochumdev)
-- `backup export -d DIR` writes a backup to files, with `--images` the project's
-  images and those of ic-healthd, ic-dns and ic-sleep too, and
-  `backup restore -d DIR` loads them on another host. (by @jochumdev)
-- `backup restore --down` runs `down --volumes` first, and `backup restore`
-  creates a missing project and missing volumes. (by @jochumdev)
-- New `scale SERVICE=REPLICAS...` command sets the replica count of services
-  without touching unrelated ones; `--no-deps` leaves linked services alone. (by
-  @jochumdev)
-- The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
-  `config` are accepted; the unsupported ones print a warning. So do the
-  commands `attach`, `bridge`, `stats` and `wait`, which do nothing and exit 0.
-  `commit`, `export`, `publish`, `push` and `up --exit-code-from` return an
-  error. (by @jochumdev)
-- `depends_on: { condition: service_completed_successfully }`: a service waits
-  until the job it depends on has stopped. Incus has no exit code, so a failed
-  job counts as completed too. See
-  [Jobs](docs/compose-compatibility/services.md#jobs). (by @jochumdev)
-- New metric `enricher_sweep_corrections_total`: what a sweep of `ic-healthd`
-  had to correct because no event had announced it. (by @jochumdev)
-- New `create` command, an `up` that starts nothing. (by @jochumdev)
-- More Docker Compose compatible flags: `up --force-recreate` (keeps networks
-  and sidecars, unlike `--recreate`), `--no-recreate`, `--attach` and
-  `--no-attach`, `build --build-arg` and `--with-dependencies`,
-  `run --interactive/-i`, `config --models`, `--no-interpolate`,
-  `--no-normalize`, `--no-consistency`, `--no-path-resolution` and
-  `--no-env-resolution`, and the global `--parallel`. (by @jochumdev)
+- Backups move between hosts: `backup export -d DIR` writes one to files and
+  `backup restore -d DIR` loads it. `--images` adds the images of the project,
+  the sidecars and the `run` helper, so the other host needs no registry. See
+  [Air-gapped](https://incus-compose.org/compose/air-gapped). (by @jochumdev)
+- `backup restore` creates a missing project and missing volumes, and `--down`
+  removes the existing ones first. (by @jochumdev)
+- `depends_on` accepts `condition: service_completed_successfully`, which waits
+  until the job has stopped. Incus reports no exit code, so a failed job counts
+  as completed too. See
+  [Jobs](https://incus-compose.org/compose/compose-compatibility/services#jobs).
+  (by @jochumdev)
 - `cp --all` copies to every instance of the service, those created by `run`
   included. (by @jochumdev)
+- New `ic-healthd` metric `enricher_sweep_corrections_total` counts what a sweep
+  had to correct because no event had announced it. (by @jochumdev)
 
 ### Changed
 
+- `--dry-run` is a global flag. Commands that run the incus CLI, such as `exec`
+  and `cp`, print the command; all others warn and exit 0 without touching the
+  server. (by @jochumdev)
+- `ps` hides instances whose service is not in the compose file, unless
+  `--orphans` is given, and shortens long cells to the width of the terminal,
+  unless `--no-trunc` is. (by @jochumdev)
 - `backup create` no longer copies seeded bind mounts, whose data is on the
   host. (by @jochumdev)
-- Rebuilding an image whose fingerprint matches no longer uploads it or
-  recreates its instances. Standard Docker, Podman, and Buildah builds compare
-  the builder's image ID, using the configured epoch or the newest build-input
-  file mtime, with timestamp rewriting for Podman and Buildah. Podman before
-  5.6.0 and Buildah before 1.41.0 cannot rewrite timestamps, so their builds are
-  uploaded every time. Custom builds compare an artifact hash. An upload
-  replaces the image, and `up --build` recreates the services using it. Images
-  built by older versions upload once to record the new fingerprint. (by
-  @jochumdev)
 
 ### Fixed
 
-- `ps --services` only lists services with a visible instance; previously a
-  service whose instances were all filtered out (stopped, without `--all`) still
-  appeared. (by @jochumdev)
+- Rebuilding an unchanged image no longer uploads it again, and `up --build`
+  recreates only the services whose image changed. Podman before 5.6.0 and
+  Buildah before 1.41.0 still upload every time, and so does the first build
+  after the upgrade. (by @jochumdev, #372)
+- `ps --services` no longer lists a service whose instances are all filtered
+  out. (by @jochumdev)
 
 ## [v1.5.3] - 2026-12-31
 
