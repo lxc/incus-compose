@@ -14,11 +14,11 @@ which stops them.
 | Option                 | Description                                                                                                    |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `-d`, `--detach`       | Return as soon as the services are started                                                                     |
-| `-w`, `--watch`        | Start the [watcher](watch.md) afterwards. Not with `--detach` or `--no-build`                                  |
+| `-w`, `--watch`        | Start the [watcher](watch.md) afterwards. Not with `--detach` or `--no-build`. _Since v1.6.0_                  |
 | `--no-start`           | Create the instances only, implies `--detach`. The same as [`create`](#create)                                 |
 | `--recreate`           | Recreate all instances, changed or not. Without service names also the networks and the project's own sidecars |
-| `--force-recreate`     | Like `--recreate`, but only the instances                                                                      |
-| `--no-recreate`        | Keep the instances that exist, changed or not                                                                  |
+| `--force-recreate`     | Like `--recreate`, but only the instances. _Since v1.6.0_                                                      |
+| `--no-recreate`        | Keep the instances that exist, changed or not. _Since v1.6.0_                                                  |
 | `--no-deps`            | Leave [linked services](index.md#linked-services) alone, and do not wait for them                              |
 | `--scale`              | Number of instances, `web=3` (repeatable)                                                                      |
 | `--remove-orphans`     | Remove instances of services that are no longer in the compose file. _Since v1.5.0_                            |
@@ -70,6 +70,8 @@ _Since v1.0.0_
 `--always-recreate-deps`, `--attach-dependencies`, `--menu`.
 
 `--exit-code-from` is an error: Incus has no exit code to return.
+
+_"Output" and "From `docker compose`" since v1.6.0_
 
 ### When an instance is recreated
 
@@ -152,6 +154,8 @@ incus-compose create [SERVICE...]
 It takes the options of [`up`](#up), except those for starting and logs, and
 reads the same `INCUS_COMPOSE_UP_*` variables.
 
+_Since v1.6.0_
+
 ## scale
 
 Set the number of instances of one or more services.
@@ -173,6 +177,8 @@ The number is not stored: the next `up` goes back to the compose file.
 It takes `--no-deps`, `--timeout`, `--dependency-timeout`, `--no-healthd`,
 `--external-healthd`, `--no-dns` and `--allow-local-storage`, which mean the
 same as for [`up`](#up).
+
+_Since v1.6.0_
 
 ## down
 
@@ -196,7 +202,7 @@ incus-compose down [SERVICE...]
 | `--external-healthd` | The project uses a [healthd of your own](../healthd.md#using-your-own-healthd)                          |
 | `--no-dns`           | Leave the project's own ic-dns alone. _Since v1.4.0_                                                    |
 | `--scale`            | Number of instances, if it differs from the compose file. _Since v1.1.0_                                |
-| `--no-color`         | No colors                                                                                               |
+| `--no-color`         | No colors. _Since v1.6.0_                                                                               |
 
 `down` never touches the shared sidecars.
 
@@ -224,6 +230,8 @@ incus-compose rm [SERVICE...]
 
 One-off instances of [`run`](exec-run-and-cp.md#run) are kept. With the global
 `--dry-run`, `rm` prints the `incus` commands instead of running them.
+
+_Since v1.6.0_
 
 ## Environment variables
 

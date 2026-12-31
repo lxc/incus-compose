@@ -376,3 +376,5 @@ _Since v1.4.0_
 
 All actions of `develop.watch` are supported: `sync`, `sync+restart`,
 `sync+exec`, `restart` and `rebuild`. See [Watch](../cli-reference/watch.md).
+
+_Since v1.6.0_

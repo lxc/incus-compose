@@ -105,15 +105,15 @@ _Direct server connection (`--server-url`) since v1.3.5_
 
 ### Display and Debugging
 
-| Variable                 | Flag         | Description                                                                        |
-| ------------------------ | ------------ | ---------------------------------------------------------------------------------- |
-| `INCUS_COMPOSE_ANSI`     | `--ansi`     | Colors and control characters: `never`, `always`, `auto` (default)                 |
-| `INCUS_COMPOSE_PROGRESS` | `--progress` | Progress output: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_ |
-| `INCUS_COMPOSE_DEBUG`    | `--debug`    | Debug logging                                                                      |
-| `INCUS_COMPOSE_TRACE`    | `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                             |
-| `INCUS_COMPOSE_WORKERS`  | `--workers`  | How many things run at once (default: `4`)                                         |
-| `INCUS_COMPOSE_DRY_RUN`  | `--dry-run`  | Print `incus` commands instead of running them; every other command does nothing   |
-| `NO_COLOR`               | -            | No colors, see [no-color.org](https://no-color.org/)                               |
+| Variable                 | Flag         | Description                                                                                      |
+| ------------------------ | ------------ | ------------------------------------------------------------------------------------------------ |
+| `INCUS_COMPOSE_ANSI`     | `--ansi`     | Colors and control characters: `never`, `always`, `auto` (default)                               |
+| `INCUS_COMPOSE_PROGRESS` | `--progress` | Progress output: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_               |
+| `INCUS_COMPOSE_DEBUG`    | `--debug`    | Debug logging                                                                                    |
+| `INCUS_COMPOSE_TRACE`    | `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                                           |
+| `INCUS_COMPOSE_WORKERS`  | `--workers`  | How many things run at once (default: `4`)                                                       |
+| `INCUS_COMPOSE_DRY_RUN`  | `--dry-run`  | Print `incus` commands instead of running them; every other command does nothing. _Since v1.6.0_ |
+| `NO_COLOR`               | -            | No colors, see [no-color.org](https://no-color.org/)                                             |
 
 ### Shared by several commands
 

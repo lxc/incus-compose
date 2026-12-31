@@ -356,7 +356,7 @@ incus-compose build [SERVICE...]
 | `--builder`     | Builder to use, a name or an absolute path; see [Choosing the builder](#choosing-the-builder)                                                                                             |
 | `--no-cache`    | Skip the builder's layer cache and the shared image cache, like `build.no_cache: true`                                                                                                    |
 | `--pull`        | Pull policy for the images this build depends on: `always`, `missing`, `never` or `policy`. To refresh the base image, set `build.pull: true`, which the builder gets as its own `--pull` |
-| `--quiet`, `-q` | Suppress the build output. A failed build still prints its errors                                                                                                                         |
+| `--quiet`, `-q` | Suppress the build output. A failed build still prints its errors. _Since v1.6.0_                                                                                                         |
 
 ## Unsupported build options
 
