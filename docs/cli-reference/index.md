@@ -129,9 +129,11 @@ you know them. These are a little different:
 | `run`                        | `run`               | [The command is not PID 1](exec-run-and-cp.md#how-the-exit-code-is-obtained)   |
 | `top`                        | `top`               | Per instance, not per process                                                  |
 
-`attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats` and `wait` do
-nothing. They print a warning and succeed, so scripts keep running. The global
-`--all-resources` and `--compatibility` are ignored with a warning.
+`attach`, `bridge`, `stats` and `wait` do nothing. They print a warning and
+succeed, so scripts keep running: `up -d` already waits. `commit`, `export`,
+`publish` and `push` are an error, since a script goes on to use what they
+produce. The global `--all-resources` and `--compatibility` are ignored with a
+warning.
 
 For anything else there is [`incus-compose incus`](extensions/index.md#incus),
 which runs any `incus` command in the project.

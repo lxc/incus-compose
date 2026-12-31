@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lxc/incus-compose/client"
 	"github.com/lxc/incus-compose/internal/testlib"
 )
 
@@ -153,21 +154,42 @@ func TestE2EUnsupported(t *testing.T) {
 	compose := filepath.Join(dir, "compose.yaml")
 
 	for _, tt := range []struct {
-		args   []string
-		stdout string
-		stderr string
+		args    []string
+		stdout  string
+		stderr  string
+		wantErr string
 	}{
+		{args: []string{"attach", "web"}, stderr: `Warning: "attach" is not supported; nothing was done`},
+		{args: []string{"bridge", "convert"}, stderr: `Warning: "bridge" is not supported; nothing was done`},
+		{args: []string{"stats", "--no-stream"}, stderr: `Warning: "stats" is not supported; nothing was done`},
 		{args: []string{"wait", "--down-project", "web"}, stderr: `Warning: "wait" is not supported; nothing was done`},
+		{args: []string{"commit", "web", "img"}, wantErr: `"commit" is not supported`},
+		{args: []string{"export", "-o", "web.tar", "web"}, wantErr: `"export" is not supported`},
+		{args: []string{"publish", "repo/app"}, wantErr: `"publish" is not supported`},
+		{args: []string{"push", "--quiet", "web"}, wantErr: `"push" is not supported`},
+		{args: []string{"up", "--exit-code-from", "web"}, wantErr: "--exit-code-from is not supported"},
 		{args: []string{"build", "--check"}, stderr: "Warning: --check is not supported; nothing was done"},
 		{args: []string{"config", "--services", "--lock-image-digests"}, stdout: "web\n", stderr: "Warning: --lock-image-digests is not supported and will be ignored"},
 		{args: []string{"--compatibility", "config", "--services"}, stdout: "web\n", stderr: "Warning: --compatibility is not supported and will be ignored"},
 		{args: []string{"config", "--no-interpolate"}, stdout: "${SECONDS_VAR:-1}"},
 	} {
 		stdout, stderr, err := testlib.RunComposeStderr(t.Context(), t, t.Name(), "", nil, append([]string{"-f", compose}, tt.args...)...)
+		if tt.wantErr != "" {
+			assert.ErrorContains(t, err, tt.wantErr, tt.args)
+			continue
+		}
 		require.NoError(t, err, tt.args)
 		assert.Contains(t, stdout, tt.stdout, tt.args)
 		assert.Contains(t, stderr, tt.stderr, tt.args)
 	}
+
+	gc, err := client.NewTestClient(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, gc.Connect())
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+	_, _, err = conn.GetProject(t.Context(), client.SanitizeProjectName(testlib.ProjectName(t.Name())))
+	require.Error(t, err, "up --exit-code-from must fail before it creates anything")
 }
 
 func TestE2EBuildArgAndDependencies(t *testing.T) {
