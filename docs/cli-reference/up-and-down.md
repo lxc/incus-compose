@@ -67,7 +67,9 @@ _Since v1.0.0_
 `up` always waits and never asks, so `--wait`, `-y`/`--yes` and
 `-V`/`--renew-anon-volumes` change nothing. These are ignored with a warning:
 `--wait-timeout`, `--abort-on-container-exit`, `--abort-on-container-failure`,
-`--always-recreate-deps`, `--attach-dependencies`, `--exit-code-from`, `--menu`.
+`--always-recreate-deps`, `--attach-dependencies`, `--menu`.
+
+`--exit-code-from` is an error: Incus has no exit code to return.
 
 ### When an instance is recreated
 

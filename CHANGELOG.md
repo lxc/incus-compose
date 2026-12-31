@@ -65,8 +65,9 @@ form.
   @jochumdev)
 - The remaining Docker Compose flags of `up`, `start`, `run`, `build` and
   `config` are accepted; the unsupported ones print a warning. So do the
-  commands `attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats`
-  and `wait`, which do nothing and exit 0. (by @jochumdev)
+  commands `attach`, `bridge`, `stats` and `wait`, which do nothing and exit 0.
+  `commit`, `export`, `publish`, `push` and `up --exit-code-from` return an
+  error. (by @jochumdev)
 - New `create` command, an `up` that starts nothing. (by @jochumdev)
 - More Docker Compose compatible flags: `up --force-recreate` (keeps networks
   and sidecars, unlike `--recreate`), `--no-recreate`, `--attach` and

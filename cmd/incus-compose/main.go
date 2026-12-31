@@ -702,8 +702,11 @@ func newRootCommand() *cli.Command {
 		newVersionCommand(),
 	}
 
-	for _, name := range unsupportedCommands {
-		commands = append(commands, newUnsupportedCommand(name))
+	for _, name := range ignoredCommands {
+		commands = append(commands, newIgnoredCommand(name))
+	}
+	for _, name := range refusedCommands {
+		commands = append(commands, newRefusedCommand(name))
 	}
 
 	// "self-update" is only available if the executable is writeable and the version is not "latest".
@@ -926,7 +929,7 @@ func newRootCommand() *cli.Command {
 			// Commands that don't need an Incus client connection. Before is
 			// called with the root command, so the one being run is the first
 			// of the parsed arguments.
-			noClientCommands := append([]string{"config", "version", "incus", "completion"}, unsupportedCommands...)
+			noClientCommands := slices.Concat([]string{"config", "version", "incus", "completion"}, ignoredCommands, refusedCommands)
 
 			if slices.Contains(noClientCommands, cmd.Args().First()) {
 				return ctx, nil

@@ -7,10 +7,13 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// unsupportedCommands are the docker compose commands that only warn.
-var unsupportedCommands = []string{"attach", "bridge", "commit", "export", "publish", "push", "stats", "wait"}
+// ignoredCommands are the docker compose commands that only warn.
+var ignoredCommands = []string{"attach", "bridge", "stats", "wait"}
 
-func newUnsupportedCommand(name string) *cli.Command {
+// refusedCommands are the docker compose commands that fail: a script goes on to use what they produce.
+var refusedCommands = []string{"commit", "export", "publish", "push"}
+
+func newIgnoredCommand(name string) *cli.Command {
 	return &cli.Command{
 		Name:            name,
 		Usage:           "Accepted for docker compose compatibility, does nothing",
@@ -19,6 +22,18 @@ func newUnsupportedCommand(name string) *cli.Command {
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "Warning: %q is not supported; nothing was done\n", cmd.Name)
 			return nil
+		},
+	}
+}
+
+func newRefusedCommand(name string) *cli.Command {
+	return &cli.Command{
+		Name:            name,
+		Usage:           "Not supported, returns an error",
+		Category:        "compose",
+		SkipFlagParsing: true,
+		Action: func(_ context.Context, cmd *cli.Command) error {
+			return fmt.Errorf("%q is not supported", cmd.Name)
 		},
 	}
 }
