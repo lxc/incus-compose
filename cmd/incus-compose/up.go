@@ -210,7 +210,14 @@ func newUpCommand() *cli.Command {
 			unsupportedBoolFlag("abort-on-container-failure"),
 			unsupportedBoolFlag("always-recreate-deps"),
 			unsupportedBoolFlag("attach-dependencies"),
-			unsupportedStringFlag("exit-code-from"),
+			&cli.StringFlag{
+				Name:  "exit-code-from",
+				Usage: "Not supported, returns an error",
+				Action: func(_ context.Context, _ *cli.Command, _ string) error {
+					// Incus keeps no exit code of the main process.
+					return errors.New("--exit-code-from is not supported: Incus has no exit code to return")
+				},
+			},
 			unsupportedBoolFlag("menu"),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
