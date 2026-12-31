@@ -37,6 +37,8 @@ already.
 You see what the watcher does, but not the logs of the services. For those run
 `incus-compose logs -f` next to it.
 
+_Since v1.6.0_
+
 ## Options
 
 | Option                 | Description                                                                   |

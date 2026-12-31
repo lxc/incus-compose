@@ -10,14 +10,14 @@ Demo: https://asciinema.org/a/1263992
 incus-compose backup <subcommand>
 ```
 
-| Subcommand                               | Description                                          |
-| ---------------------------------------- | ---------------------------------------------------- |
-| `create [SERVICE...]`                    | Copy the volumes and take a restore point            |
-| `export [SERVICE...]`                    | Write a run, and the images, to a directory          |
-| `list`                                   | The runs recorded so far                             |
-| `verify [TIMESTAMP]`                     | Check a run's restore points are all still there     |
-| `restore [TIMESTAMP\|NAME] [SERVICE...]` | Put a run's contents back into the project's volumes |
-| `delete [TIMESTAMP]`                     | Drop a run, or prune with `--keep-last`              |
+| Subcommand                               | Description                                                 |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| `create [SERVICE...]`                    | Copy the volumes and take a restore point                   |
+| `export [SERVICE...]`                    | Write a run, and the images, to a directory. _Since v1.6.0_ |
+| `list`                                   | The runs recorded so far                                    |
+| `verify [TIMESTAMP]`                     | Check a run's restore points are all still there            |
+| `restore [TIMESTAMP\|NAME] [SERVICE...]` | Put a run's contents back into the project's volumes        |
+| `delete [TIMESTAMP]`                     | Drop a run, or prune with `--keep-last`                     |
 
 Every subcommand takes `--pool`, which wins over
 [`x-incus-compose.backup.pool`](../../extras.md#backup). It matters most on a
@@ -86,6 +86,8 @@ image-docker-io-library-nginx-alpine-0123456789ab.meta.json
 
 The files hold the project's data unencrypted, readable by their owner only.
 
+_Since v1.6.0_
+
 ## backup list
 
 ```
@@ -128,15 +130,15 @@ _`compact` and `,noheader` since v1.5.0_
 incus-compose backup restore [TIMESTAMP|NAME] [SERVICE...]
 ```
 
-| Option              | Description                                                        |
-| ------------------- | ------------------------------------------------------------------ |
-| `--directory`, `-d` | Restore what `backup export` wrote to this directory               |
-| `--down`            | Remove the project's containers, networks and volumes first        |
-| `--name`            | The argument is the name of a run, not a timestamp. _Since v1.5.0_ |
-| `--volume`          | Restore only this volume (repeatable)                              |
-| `--dry-run`         | Print what would be restored and stop                              |
-| `--yes`             | Restore without asking; required without a terminal                |
-| `--pool`            | Storage pool to restore from                                       |
+| Option              | Description                                                                 |
+| ------------------- | --------------------------------------------------------------------------- |
+| `--directory`, `-d` | Restore what `backup export` wrote to this directory. _Since v1.6.0_        |
+| `--down`            | Remove the project's containers, networks and volumes first. _Since v1.6.0_ |
+| `--name`            | The argument is the name of a run, not a timestamp. _Since v1.5.0_          |
+| `--volume`          | Restore only this volume (repeatable)                                       |
+| `--dry-run`         | Print what would be restored and stop                                       |
+| `--yes`             | Restore without asking; required without a terminal                         |
+| `--pool`            | Storage pool to restore from                                                |
 
 Restores the newest run unless a timestamp is given, or the named run when
 `--name` is passed. This overwrites live data, so it refuses while any of the
@@ -178,6 +180,8 @@ Images are loaded into the project, not into the cache, and skipped when the
 project has them. An image that is there under the same name but differs is
 replaced, or refused when the project shares its images with the default
 project.
+
+_Since v1.6.0_
 
 ## backup delete
 

@@ -14,9 +14,9 @@ incus-compose build [SERVICE...]
 | `--no-cache`          | Build without the builder's layer cache, and [bypass the shared image cache](../builds.md#image-caching)                                                              |
 | `--pull`              | Pull policy for the images the build depends on: `always`, `missing` or `policy` (default), `never`. For fresh base images set `build.pull: true` in the compose file |
 | `--builder`           | Preferred builder, a name or an absolute path                                                                                                                         |
-| `-q`, `--quiet`       | No builder output, unless the build fails                                                                                                                             |
-| `--build-arg`         | Set a build argument, `KEY=VALUE`, or `KEY` to take it from the environment (repeatable). Wins over `build.args`                                                      |
-| `--with-dependencies` | Build the services they depend on too                                                                                                                                 |
+| `-q`, `--quiet`       | No builder output, unless the build fails. _Since v1.6.0_                                                                                                             |
+| `--build-arg`         | Set a build argument, `KEY=VALUE`, or `KEY` to take it from the environment (repeatable). Wins over `build.args`. _Since v1.6.0_                                      |
+| `--with-dependencies` | Build the services they depend on too. _Since v1.6.0_                                                                                                                 |
 
 `--memory`, `--provenance`, `--push`, `--sbom` and `--ssh` are ignored with a
 warning. `--check` and `--print` warn too, and build nothing.
@@ -39,7 +39,7 @@ incus-compose pull [SERVICE...]
 | `--ignore-buildable`            | Skip images that can be built            |
 | `--ignore-pull-failures`        | Pull what it can, ignore the rest        |
 | `--include-deps`, `--with-deps` | Pull for linked services too             |
-| `-q`, `--quiet`                 | No progress output                       |
+| `-q`, `--quiet`                 | No progress output. _Since v1.6.0_       |
 
 `pull` also fetches the images of ic-healthd, ic-dns and the `run` helper. After
 it, the server has everything for an [offline start](../air-gapped.md).
@@ -65,6 +65,8 @@ incus-compose images [SERVICE...]
 
 For the images the compose file names, pulled or not, use
 [`config --images`](inspect.md#config).
+
+_Since v1.6.0_
 
 ## Environment variables
 

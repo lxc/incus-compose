@@ -350,6 +350,8 @@ services:
 
 A single file has nothing to delete, so there `sync` does the same as `seed`.
 
+_Since v1.6.0_
+
 ### Remote bind mounts
 
 Pass-through bind mounts are normally refused when the Incus server is on a

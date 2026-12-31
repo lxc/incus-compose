@@ -91,6 +91,8 @@ incus-compose up --pull never
 
 See [backup export](cli-reference/extensions/backup.md#backup-export).
 
+_Since v1.6.0_
+
 ## Mirrors: the middle ground
 
 Most "air-gapped" networks are really proxied: no route to Docker Hub, but a

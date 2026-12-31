@@ -22,7 +22,7 @@ incus-compose start [SERVICE...]
 | `--timeout`   | Timeout for starting (default: 2m)                        |
 | `--with-deps` | Start linked services too                                 |
 | `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
-| `--no-color`  | No colors                                                 |
+| `--no-color`  | No colors. _Since v1.6.0_                                 |
 
 `start` always waits, so `--wait` changes nothing. `--wait-timeout` is ignored
 with a warning.
@@ -43,7 +43,7 @@ incus-compose stop [SERVICE...]
 | `--timeout`   | Time to shut down (default: 10s, at least 1s)             |
 | `--with-deps` | Stop linked services too                                  |
 | `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
-| `--no-color`  | No colors                                                 |
+| `--no-color`  | No colors. _Since v1.6.0_                                 |
 
 _Since v1.0.0_
 
@@ -62,9 +62,9 @@ incus-compose kill [SERVICE...]
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `-s`, `--signal`   | `SIGKILL`, `KILL` or `9`, the default. Incus cannot deliver other signals, so they are an error |
 | `--with-deps`      | Kill linked services too                                                                        |
-| `--remove-orphans` | Remove instances of services that are no longer in the compose file                             |
+| `--remove-orphans` | Remove instances of services that are no longer in the compose file. _Since v1.6.0_             |
 | `--scale`          | Number of instances, `web=3` (repeatable). _Since v1.5.0_                                       |
-| `--no-color`       | No colors                                                                                       |
+| `--no-color`       | No colors. _Since v1.6.0_                                                                       |
 
 _Since v1.3.0_
 
@@ -76,13 +76,13 @@ Restart services.
 incus-compose restart [SERVICE...]
 ```
 
-| Option        | Description                                               |
-| ------------- | --------------------------------------------------------- |
-| `--timeout`   | Timeout for stopping and starting (default: 2m)           |
-| `--with-deps` | Restart linked services too                               |
-| `--no-deps`   | Restart only the named services, which is the default     |
-| `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
-| `--no-color`  | No colors                                                 |
+| Option        | Description                                                           |
+| ------------- | --------------------------------------------------------------------- |
+| `--timeout`   | Timeout for stopping and starting (default: 2m)                       |
+| `--with-deps` | Restart linked services too                                           |
+| `--no-deps`   | Restart only the named services, which is the default. _Since v1.6.0_ |
+| `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_             |
+| `--no-color`  | No colors. _Since v1.6.0_                                             |
 
 _Since v1.0.0_
 
@@ -95,10 +95,10 @@ incus-compose pause [SERVICE...]
 incus-compose unpause [SERVICE...]
 ```
 
-| Option        | Description         |
-| ------------- | ------------------- |
-| `--with-deps` | Linked services too |
-| `--no-color`  | No colors           |
+| Option        | Description               |
+| ------------- | ------------------------- |
+| `--with-deps` | Linked services too       |
+| `--no-color`  | No colors. _Since v1.6.0_ |
 
 A paused service keeps its memory, its address and its open files, but nothing
 in it runs. `ps` shows it as `Frozen`. Services are paused before the ones they
