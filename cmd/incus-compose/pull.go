@@ -82,7 +82,7 @@ func pull(ctx context.Context, p *project.Project, c *client.Client, args pullAr
 		}
 	}
 
-	err = downloadTools(ctx, c)
+	_, err = downloadTools(ctx, c)
 	if err != nil {
 		c.LogWarn("While downloading tools", "error", err)
 	}
@@ -250,17 +250,21 @@ func newPullCommand() *cli.Command {
 	}
 }
 
-func downloadTools(ctx context.Context, c *client.Client) error {
+// downloadTools fetches the sidecar and helper images into the global project
+// and returns the aliases of those that are there, also along with an error.
+func downloadTools(ctx context.Context, c *client.Client) ([]string, error) {
 	sysClient, err := c.Global().EnsureProject(c.Global().GlobalProject(), client.EnsureProjectWithCreate())
 	if err != nil {
-		return fmt.Errorf("failed to ensure the %q project: %w", c.Global().GlobalProject(), err)
+		return nil, fmt.Errorf("failed to ensure the %q project: %w", c.Global().GlobalProject(), err)
 	}
 
 	release, err := c.Global().LockGlobalProject(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	release()
+
+	aliases := []string{}
 
 	var errs error
 	for _, image := range []string{healthdImage(), c.Config().SleepImage, dnsImage()} {
@@ -275,7 +279,9 @@ func downloadTools(ctx context.Context, c *client.Client) error {
 			errs = errors.Join(errs, err)
 			continue
 		}
+
+		aliases = append(aliases, res.IncusName())
 	}
 
-	return errs
+	return aliases, errs
 }

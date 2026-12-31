@@ -83,11 +83,12 @@ incus-compose backup restore -d ./export
 incus-compose up --pull never
 ```
 
-- The ic-healthd and ic-dns images are included only with `scope: project` for
-  them in the compose file. In the default `global` scope they belong to no
-  project and have to reach the host separately.
-- Their names carry the incus-compose version, so both hosts need the same one.
-- The `run` helper, which init containers use too, is never included.
+- The ic-healthd, ic-dns and `run` helper images are included. The export
+  fetches one that is missing, and only _warns_ when it cannot.
+- Their names carry the incus-compose version, so both hosts need the same one,
+  and the same `INCUS_COMPOSE_*_IMAGE` variables if you set them.
+- The restore puts them into the global project, and into the image cache for
+  every other project on the host.
 
 See [backup export](cli-reference/extensions/backup.md#backup-export).
 

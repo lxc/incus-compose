@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,8 +90,10 @@ func TestE2EBackupExportRoundTrip(t *testing.T) {
 	volumes, images, err := readBackupDir(dir)
 	require.NoError(t, err)
 	require.Len(t, volumes, 1)
-	require.Len(t, images, 1)
 	assert.Equal(t, "vol-data", volumes[0].Volume)
+
+	images = slices.DeleteFunc(images, func(image backupImageFile) bool { return image.Global })
+	require.Len(t, images, 1)
 	assert.Equal(t, []string{"docker.io/library/busybox:glibc"}, images[0].Aliases)
 	assert.Equal(t, "oci", images[0].Properties["type"])
 
@@ -332,8 +337,8 @@ func TestE2EBackupRestoreDown(t *testing.T) {
 	assert.Equal(t, "backed-up", readVolumeMarker(t, projectClient(ctx, t, pn), "vol-data"))
 }
 
-// TestE2EBackupExportSidecarImage: a sidecar's image goes along only when the
-// sidecar lives in the project.
+// TestE2EBackupExportSidecarImage: every sidecar and helper image goes along
+// once, as the project's own only when the sidecar lives there.
 func TestE2EBackupExportSidecarImage(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)
@@ -363,13 +368,164 @@ func TestE2EBackupExportSidecarImage(t *testing.T) {
 			_, images, err := readBackupDir(dir)
 			require.NoError(t, err)
 
-			sidecar := false
+			global := map[string][]bool{}
 			for _, image := range images {
-				sidecar = sidecar || strings.Contains(strings.Join(image.Aliases, " "), "ic-healthd")
+				for _, name := range []string{"ic-healthd", "ic-dns", "ic-sleep"} {
+					if strings.Contains(strings.Join(image.Aliases, " "), name) {
+						global[name] = append(global[name], image.Global)
+					}
+				}
 			}
-			assert.Equal(t, scope == "project", sidecar)
+			assert.Equal(t, map[string][]bool{
+				"ic-healthd": {scope == "global"},
+				"ic-dns":     {true},
+				"ic-sleep":   {true},
+			}, global)
 		})
 	}
+}
+
+// uploadedImages returns when each image of the project was stored, by alias.
+func uploadedImages(ctx context.Context, t *testing.T, c *client.Client) map[string]time.Time {
+	t.Helper()
+
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	images, err := conn.GetImages(ctx, c.IncusProject())
+	require.NoError(t, err)
+
+	uploaded := map[string]time.Time{}
+	for _, image := range images {
+		for _, alias := range image.Aliases {
+			uploaded[alias.Name] = image.UploadedAt
+		}
+	}
+
+	return uploaded
+}
+
+// TestE2EBackupRestoreSidecarImages plays the air-gapped host with a global
+// project and an image cache of its own, both empty.
+func TestE2EBackupRestoreSidecarImages(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	compose := healthdScopeCompose(t)
+	dir := filepath.Join(t.TempDir(), "export")
+	global := testlib.ProjectName(pn) + "-global"
+	cache := testlib.ProjectName(pn) + "-cache"
+	tenantGlobal := testlib.ProjectName(pn) + "-tenant-global"
+	tenantCache := testlib.ProjectName(pn) + "-tenant-cache"
+
+	// Background: the cleanup uses it after t.Context() is canceled.
+	gc, err := client.NewTestClient(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, gc.Connect())
+
+	t.Cleanup(func() {
+		if testlib.KeepTestData() {
+			return
+		}
+
+		// The trust store is server-wide and outlives the project.
+		hc, err := gc.EnsureProject(global)
+		if err == nil {
+			err = hc.Open()
+			if err == nil {
+				_ = healthdRevokeCert(context.Background(), hc, true)
+				_ = dnsRevokeCert(context.Background(), hc, true)
+				_ = hc.Done()
+			}
+		}
+
+		for _, project := range []string{global, cache, tenantGlobal, tenantCache} {
+			_ = gc.DeleteProject(project, true)
+		}
+		deleteBackupProject(context.Background(), t, testlib.ProjectName(pn))
+	})
+
+	host := []string{"-f", compose, "--global-project", global, "--image-cache", cache}
+	testlib.CleanupCompose(t, pn, append(host, "down", "--project")...)
+
+	run := func(args ...string) {
+		t.Helper()
+
+		_, err := testlib.RunCompose(ctx, t, pn, "", nil, args...)
+		require.NoError(t, err)
+	}
+
+	run("-f", compose, "up", "--detach")
+	run("-f", compose, "backup", "export", "--live", "--images", "-d", dir)
+	run("-f", compose, "down", "--project")
+
+	run(append(host, "backup", "restore", "-d", dir)...)
+
+	gp, err := gc.EnsureProject(global)
+	require.NoError(t, err)
+	cp, err := gc.EnsureProject(cache)
+	require.NoError(t, err)
+
+	_, images, err := readBackupDir(dir)
+	require.NoError(t, err)
+
+	tools, cacheTools := []string{}, []string{}
+	for _, image := range images {
+		if image.Global {
+			tools = append(tools, image.Aliases[0])
+			cacheTools = append(cacheTools, client.ImageCacheAlias(image.Aliases[0], image.Architecture))
+		}
+	}
+	require.Len(t, tools, 3)
+
+	cached := uploadedImages(ctx, t, cp)
+	assert.ElementsMatch(t, tools, slices.Collect(maps.Keys(uploadedImages(ctx, t, gp))))
+	assert.ElementsMatch(t, cacheTools, slices.Collect(maps.Keys(cached)), "the service's image does not belong there")
+
+	// Without the global copies the cache is the only place short of the registry.
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+	stored, err := conn.GetImages(ctx, gp.IncusProject())
+	require.NoError(t, err)
+	for _, image := range stored {
+		op, err := conn.DeleteImage(ctx, gp.IncusProject(), image.Fingerprint)
+		require.NoError(t, err)
+		_, err = iclient.WaitOperation(ctx, op)
+		require.NoError(t, err)
+	}
+
+	run(append(host, "up", "--detach", "--pull", "never")...)
+	waitHealthy(t, projectClient(ctx, t, pn), "web-1")
+	run(append(host, "run", "--rm", "--no-deps", "--pull", "never", "--entrypoint", "true", "web")...)
+
+	assert.Equal(t, cached, uploadedImages(ctx, t, cp), "nothing may be pulled")
+	assert.Len(t, uploadedImages(ctx, t, gp), 3)
+
+	run(append(host, "down")...)
+
+	// A restricted certificate fills its own global project, never the cache.
+	for _, project := range []string{tenantGlobal, tenantCache} {
+		_, err = gc.EnsureProject(project, client.EnsureProjectWithCreate())
+		require.NoError(t, err)
+	}
+
+	projects := []string{}
+	for _, project := range []string{testlib.ProjectName(pn), tenantGlobal, tenantCache} {
+		projects = append(projects, client.SanitizeProjectName(project))
+	}
+
+	restricted := restrictedCertificate(ctx, t, conn, "ic-test-"+client.SanitizeProjectName(pn), projects)
+	run(append(restricted, "-f", compose, "--global-project", tenantGlobal, "--image-cache", tenantCache,
+		"backup", "restore", "-d", dir)...)
+
+	tg, err := gc.EnsureProject(tenantGlobal)
+	require.NoError(t, err)
+	tc, err := gc.EnsureProject(tenantCache)
+	require.NoError(t, err)
+	assert.Len(t, uploadedImages(ctx, t, tg), 3)
+	assert.Empty(t, uploadedImages(ctx, t, tc))
 }
 
 // TestE2EBackupSkipsSeededBindMounts: seeding turns a bind mount into a volume,

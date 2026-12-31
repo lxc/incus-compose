@@ -45,7 +45,7 @@ func newBackupExportCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:    "images",
-				Usage:   "Export the project's images too",
+				Usage:   "Export the project's images too, and those of the sidecars and the run helper",
 				Sources: cli.EnvVars("INCUS_COMPOSE_BACKUP_EXPORT_IMAGES"),
 			},
 			&cli.BoolFlag{
@@ -110,6 +110,8 @@ func newBackupExportCommand() *cli.Command {
 
 			// Before the backup, which stops the services: a missing image fails early.
 			images := []*client.ImageExport{}
+			tools := []*client.ImageExport{}
+			sys := c
 			if cmd.Bool("images") {
 				aliases, err := projectImageAliases(ctx, p, c, cmd.Args().Slice())
 				if err != nil {
@@ -121,6 +123,29 @@ func newBackupExportCommand() *cli.Command {
 				if err != nil {
 					c.LogError("Reading the project's images", "error", err)
 					return errLogged.Wrap(err)
+				}
+
+				// Fetched, as `up` has no use for the run helper and leaves it missing.
+				toolAliases, err := downloadTools(ctx, c)
+				if err != nil {
+					c.LogWarn("The export lacks sidecar or helper images", "error", err)
+				}
+
+				// A sidecar with `scope: project` is among the project's images already.
+				toolAliases = slices.DeleteFunc(toolAliases, func(alias string) bool { return slices.Contains(aliases, alias) })
+
+				if len(toolAliases) > 0 {
+					sys, err = c.Global().EnsureProject(c.Global().GlobalProject())
+					if err != nil {
+						c.LogError("Getting the global project", "error", err)
+						return errLogged.Wrap(err)
+					}
+
+					tools, err = client.ProjectImages(ctx, sys, toolAliases)
+					if err != nil {
+						c.LogError("Reading the sidecar and helper images", "error", err)
+						return errLogged.Wrap(err)
+					}
 				}
 			}
 
@@ -195,9 +220,15 @@ func newBackupExportCommand() *cli.Command {
 				}
 			}
 
-			err = exportBackupImages(ctx, c, images, staging, renderer)
+			err = exportBackupImages(ctx, c, images, false, staging, renderer)
 			if err != nil {
 				c.LogError("Exporting the images", "error", err)
+				return errLogged.Wrap(err)
+			}
+
+			err = exportBackupImages(ctx, sys, tools, true, staging, renderer)
+			if err != nil {
+				c.LogError("Exporting the sidecar and helper images", "error", err)
 				return errLogged.Wrap(err)
 			}
 
@@ -211,7 +242,7 @@ func newBackupExportCommand() *cli.Command {
 				renderer.StopGlobal(c.Global())
 			}
 
-			_, err = fmt.Fprintf(cmd.Root().Writer, "Exported %d volume(s) and %d image(s) to %s\n", exported, len(images), dir)
+			_, err = fmt.Fprintf(cmd.Root().Writer, "Exported %d volume(s) and %d image(s) to %s\n", exported, len(images)+len(tools), dir)
 
 			return err
 		},
@@ -322,8 +353,9 @@ func exportBackupVolumes(ctx context.Context, bc *client.Client, m backupManifes
 	return len(done), nil
 }
 
-// exportBackupImages writes the images to dir, each with its description.
-func exportBackupImages(ctx context.Context, c *client.Client, images []*client.ImageExport, dir string, renderer *progressRenderer) error {
+// exportBackupImages writes the images to dir, each with its description, which
+// says whether c is the global project.
+func exportBackupImages(ctx context.Context, c *client.Client, images []*client.ImageExport, global bool, dir string, renderer *progressRenderer) error {
 	conn, err := c.Connection()
 	if err != nil {
 		return err
@@ -363,7 +395,7 @@ func exportBackupImages(ctx context.Context, c *client.Client, images []*client.
 
 		image.SHA256 = hex.EncodeToString(sum.Sum(nil))
 
-		meta, err := json.MarshalIndent(backupImageFile{ImageExport: *image, Files: files}, "", "  ")
+		meta, err := json.MarshalIndent(backupImageFile{ImageExport: *image, Global: global, Files: files}, "", "  ")
 		if err != nil {
 			return err
 		}

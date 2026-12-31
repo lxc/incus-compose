@@ -309,8 +309,38 @@ func newBackupRestoreCommand() *cli.Command {
 				}
 			}
 
+			isGlobal := func(image backupImageFile) bool { return image.Global }
+
+			var sys *client.Client
+			if slices.ContainsFunc(imageFiles, isGlobal) {
+				sys, err = gc.EnsureProject(gc.GlobalProject())
+				if errors.Is(err, client.ErrNotFound) {
+					err = nil
+
+					if gc.Restricted() {
+						c.LogWarn("Skipping the sidecar and helper images: a restricted certificate cannot create their project",
+							"project", gc.GlobalProject())
+						imageFiles = slices.DeleteFunc(imageFiles, isGlobal)
+					}
+				}
+				if err != nil {
+					c.LogError("Getting the global project", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
 			for _, image := range imageFiles {
-				err = client.CheckImageImport(ctx, c, image.ImageExport)
+				target := c
+				if image.Global {
+					target = sys
+				}
+
+				// A global project that is still to be created holds nothing to conflict with.
+				if target == nil {
+					continue
+				}
+
+				err = client.CheckImageImport(ctx, target, image.ImageExport)
 				if err != nil {
 					c.LogError("Checking the images", "error", err)
 					return errLogged.Wrap(err)
@@ -390,10 +420,41 @@ func newBackupRestoreCommand() *cli.Command {
 				}
 			}
 
+			if sys == nil && slices.ContainsFunc(imageFiles, isGlobal) {
+				sys, err = gc.EnsureProject(gc.GlobalProject(), client.EnsureProjectWithCreate())
+				if err != nil {
+					c.LogError("Creating the global project", "error", err)
+					return errLogged.Wrap(err)
+				}
+			}
+
 			for _, image := range imageFiles {
-				err = importBackupImage(ctx, c, dir, image, cmd.Root().Writer)
+				target := c
+				if image.Global {
+					target = sys
+				}
+
+				err = importBackupImage(ctx, target, dir, image, cmd.Root().Writer)
 				if err != nil {
 					c.LogError("Restoring the images", "error", err)
+					return errLogged.Wrap(err)
+				}
+
+				// The cache serves every project, so it is not for a restricted certificate to fill.
+				cache := gc.ImageCache()
+				if !image.Global || cache == nil || gc.Restricted() {
+					continue
+				}
+
+				cached := image
+				cached.Aliases = make([]string, 0, len(image.Aliases))
+				for _, alias := range image.Aliases {
+					cached.Aliases = append(cached.Aliases, client.ImageCacheAlias(alias, image.Architecture))
+				}
+
+				err = importBackupImage(ctx, cache, dir, cached, io.Discard)
+				if err != nil {
+					c.LogError("Restoring the images into the cache", "error", err)
 					return errLogged.Wrap(err)
 				}
 			}
@@ -485,7 +546,7 @@ func importBackupVolume(ctx context.Context, v *client.StorageVolume, path strin
 	return v.Import(ctx, f)
 }
 
-// importBackupImage loads an exported image into the project.
+// importBackupImage loads an exported image into the project of c.
 func importBackupImage(ctx context.Context, c *client.Client, dir string, image backupImageFile, w io.Writer) error {
 	meta, err := os.Open(filepath.Join(dir, image.Files[0]))
 	if err != nil {
