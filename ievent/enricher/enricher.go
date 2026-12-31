@@ -105,6 +105,15 @@ type Plugin struct {
 	// out, so the last of them announces it instead.
 	sweepEnding bool
 
+	// sweepTrusted says the last run read everything and the stream has held
+	// since, so what the next one finds different is an event that was missed.
+	sweepTrusted bool
+	// sweepBroken says this run could not read part of the fleet.
+	sweepBroken bool
+	// sweptBefore and swept are the projects the last run served and this one.
+	sweptBefore []string
+	swept       []string
+
 	// storeWrite is where a clone of the state is put. A field rather than the
 	// path, so a test answers without a disk.
 	storeWrite writeFunc
@@ -121,6 +130,9 @@ type Plugin struct {
 	reads   *deferred
 	retries *retries
 	archive archive
+
+	// suspects is what a run found different and no event has explained yet.
+	suspects *suspects
 
 	// chain is what the last event said, and what this plugin stamps on the ones
 	// it creates: those never pass the source, so nothing else would.
@@ -244,6 +256,8 @@ func New(logger *slog.Logger, opts ...Option) *Plugin {
 		reads:   newDeferred(o.Workers, o.ReadTimeout),
 		retries: newRetries(),
 		archive: archive{},
+
+		suspects: newSuspects(),
 	}
 
 	// Nil where nothing is written, which is what the fold and the shutdown
@@ -368,6 +382,7 @@ func (p *Plugin) Run(ctx context.Context) error {
 
 	defer p.reads.stop()
 	defer p.retries.stop()
+	defer p.suspects.timer.Stop()
 
 	// Its own context, so the run stops when Run returns, not only when the
 	// process does.
@@ -466,6 +481,9 @@ func (p *Plugin) Run(ctx context.Context) error {
 			// Through the fan-out: a re-read has to make an event of its own,
 			// or what it finds reaches nobody.
 			p.fanOut(ctx, p.retries.take(time.Now()))
+
+		case <-p.suspects.timer.C:
+			p.countCorrections(time.Now())
 
 		case <-p.storeTick:
 			p.storeClone()
@@ -635,6 +653,7 @@ func (p *Plugin) accept(ctx context.Context, ev *iutil.Event) {
 		ev = ev.WithChainState(p.chain)
 	} else {
 		p.chain = ev.ChainState()
+		p.suspects.explain(ev)
 	}
 
 	// A stream coming back makes everything held here suspect at once: whatever

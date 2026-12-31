@@ -23,4 +23,10 @@ var (
 		Name:      "sweeps_total",
 		Help:      "Number of discovery sweeps completed, by result.",
 	}, []string{"result"})
+
+	sweepCorrectionsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Subsystem: name,
+		Name:      "sweep_corrections_total",
+		Help:      "Number of resources a sweep found missing or left over without an event, by kind and action.",
+	}, []string{"kind", "action"})
 )

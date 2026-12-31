@@ -427,11 +427,18 @@ default; `--metrics=false` disables them.
 | `enricher_projects`                    | gauge     | -                     | Watched projects held in state.                                                          |
 | `enricher_instances`                   | gauge     | -                     | Instances held in state.                                                                 |
 | `enricher_sweeps_total`                | counter   | `result`              | Discovery sweeps by result.                                                              |
+| `enricher_sweep_corrections_total`     | counter   | `kind`, `action`      | What a sweep had to correct because no event had announced it, see below.                |
 | `http_last_event_timestamp_seconds`    | gauge     | -                     | Unix time of the last event on the chain; `0` if none yet.                               |
+
+`enricher_sweep_corrections_total` should stay at 0. `kind` is `instance`,
+`network` or `project`, and `action` is `missing` (a sweep found one we did not
+have, not for projects) or `leftover` (we still had one that is gone).
+ic-healthd also logs the name of each. The first sweep, and the ones after a
+reconnect or a failed sweep, do not count.
 
 _Since v1.4.0_. `checker_instance_health`, `checker_check_duration_seconds`,
 `checker_last_check_timestamp_seconds` and `http_last_event_timestamp_seconds`
-since v1.5.2.
+since v1.5.2, `enricher_sweep_corrections_total` since v1.6.0.
 
 Example Prometheus scrape config:
 
