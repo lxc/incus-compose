@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/urfave/cli/v3"
 
 	"github.com/lxc/incus-compose/client"
@@ -220,6 +221,59 @@ type backupCreateArgs struct {
 	Recorded func(bc *client.Client, m backupManifest) error
 }
 
+// backupServiceStates splits the services in scope into those that run and those
+// that are stopped. A job that is done is neither, nor is a service without
+// instances.
+func backupServiceStates(ctx context.Context, p *project.Project, c *client.Client, resources map[string][]client.Resource, services []string) (running, stopped []string, err error) {
+	conn, err := c.Connection()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	instances, err := conn.GetInstances(ctx, c.IncusProject(), nil)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	isStopped := map[string]bool{}
+	for _, inst := range instances {
+		isStopped[inst.Name] = inst.StatusCode == incusApi.Stopped
+	}
+
+	for service, res := range resources {
+		_, ok := p.Services[service]
+		if !ok || (len(services) > 0 && !slices.Contains(services, service)) {
+			continue
+		}
+
+		up, down := false, false
+		for _, r := range res {
+			inst, ok := r.(*client.Instance)
+			if !ok {
+				continue
+			}
+
+			instStopped, exists := isStopped[inst.IncusName()]
+			switch {
+			case !exists:
+			case !instStopped:
+				up = true
+			case !inst.Config.Job:
+				down = true
+			}
+		}
+
+		switch {
+		case up:
+			running = append(running, service)
+		case down:
+			stopped = append(stopped, service)
+		}
+	}
+
+	return running, stopped, nil
+}
+
 // backupCreate takes a backup and returns its manifest, which has no timestamp
 // when there was no volume to back up. A failing Recorded still returns it.
 func backupCreate(ctx context.Context, p *project.Project, c *client.Client, args backupCreateArgs) (backupManifest, error) {
@@ -286,6 +340,16 @@ func backupCreate(ctx context.Context, p *project.Project, c *client.Client, arg
 		return backupManifest{}, errLogged.Wrap(err)
 	}
 
+	// Before filterResources, which drops the instances from resources.
+	var running, stopped []string
+	if !args.Live {
+		running, stopped, err = backupServiceStates(ctx, p, c, resources, args.Services)
+		if err != nil {
+			c.LogError("Getting the state of the services", "error", err)
+			return backupManifest{}, errLogged.Wrap(err)
+		}
+	}
+
 	myResources := filterResources(p, resources, filterResourcesArgs{
 		OnlyServices: args.Services,
 		IncludeKinds: []client.Kind{client.KindStorageVolume},
@@ -319,11 +383,18 @@ func backupCreate(ctx context.Context, p *project.Project, c *client.Client, arg
 
 	startClient := c.Clone()
 
+	// Naming services keeps start from waiting for healthy dependencies, so only
+	// do it when some have to stay stopped.
+	services := args.Services
+	if len(stopped) > 0 {
+		services = running
+	}
+
 	restart := func() {}
-	if !args.Live {
+	if len(running) > 0 {
 		restart = sync.OnceFunc(func() {
 			err := start(ctx, p, startClient, startArgs{
-				Services: args.Services,
+				Services: services,
 				Timeout:  2 * time.Minute,
 				Workers:  args.Workers,
 				Debug:    args.Debug,
@@ -339,7 +410,7 @@ func backupCreate(ctx context.Context, p *project.Project, c *client.Client, arg
 		defer restart()
 
 		err = stop(ctx, p, c.Clone(), stopArgs{
-			Services: args.Services,
+			Services: services,
 			NoDeps:   true,
 			Timeout:  2 * time.Minute,
 			Workers:  args.Workers,

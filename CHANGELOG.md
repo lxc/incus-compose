@@ -11,6 +11,13 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [v1.6.0] - Unreleased
+
+### Fixed
+
+- `backup create` and `backup export` no longer start services that were stopped
+  before. (by @jochumdev)
+
 ## [v1.6.0-beta.1] - 2026-12-31
 
 ### Added
