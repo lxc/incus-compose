@@ -19,6 +19,10 @@ const (
 	HealthStatusUnhealthy = shared.HealthStatusUnhealthy
 	HealthStatusStopped   = shared.HealthStatusStopped
 
+	// DependencyCompleted in InstanceConfig.Dependencies waits until the
+	// instance was started and has stopped again.
+	DependencyCompleted = "completed"
+
 	HealthKeyPrefix = shared.HealthKeyPrefix
 
 	// HealthStatusKey is the instance config key used to store health status.

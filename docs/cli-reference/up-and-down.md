@@ -23,7 +23,7 @@ which stops them.
 | `--scale`              | Number of instances, `web=3` (repeatable)                                                                      |
 | `--remove-orphans`     | Remove instances of services that are no longer in the compose file. _Since v1.5.0_                            |
 | `--timeout`            | Timeout for stopping and starting a service (default: 2m)                                                      |
-| `--dependency-timeout` | How long to wait for `service_healthy` (default: 5m, `0` waits forever)                                        |
+| `--dependency-timeout` | How long to wait for `depends_on` conditions (default: 5m, `0` waits forever)                                  |
 
 **Images**
 

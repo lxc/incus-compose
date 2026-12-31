@@ -74,6 +74,15 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 
 	p.Services[args.Service] = service
 
+	jobWarnings, err := p.CheckJobs()
+	if err != nil {
+		c.LogError("Checking the services others wait on", "error", err)
+		return errLogged.Wrap(err)
+	}
+	for _, warning := range jobWarnings {
+		c.LogWarn(warning)
+	}
+
 	c.IgnoreError(client.ActionEnsure, client.ErrNotFound)
 	c.IgnoreError(client.ActionStart, client.ErrRunning)
 

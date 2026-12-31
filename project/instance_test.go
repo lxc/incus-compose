@@ -3911,3 +3911,58 @@ func TestServiceToInstanceConfigHash(t *testing.T) {
 		assert.Equal(t, want, inst.Config.ConfigHash)
 	})
 }
+
+func TestCheckJobs(t *testing.T) {
+	t.Parallel()
+
+	dependsOn := types.DependsOnConfig{"job": {Condition: types.ServiceConditionCompletedSuccessfully}}
+	condition := func(c string) *types.DeployConfig {
+		return &types.DeployConfig{RestartPolicy: &types.RestartPolicy{Condition: c}}
+	}
+
+	for _, tt := range []struct {
+		name     string
+		job      types.ServiceConfig
+		wantErr  bool
+		warnings int
+		restart  string
+	}{
+		{name: "none"},
+		{name: "no", job: types.ServiceConfig{Restart: "no"}, restart: "no"},
+		{name: "on-failure", job: types.ServiceConfig{Restart: "on-failure"}, warnings: 1, restart: "no"},
+		{name: "deploy on-failure", job: types.ServiceConfig{Deploy: condition("on-failure")}, warnings: 1, restart: "no"},
+		{name: "always", job: types.ServiceConfig{Restart: "always"}, wantErr: true, restart: "always"},
+		{name: "unless-stopped", job: types.ServiceConfig{Restart: "unless-stopped"}, wantErr: true, restart: "unless-stopped"},
+		{name: "deploy any", job: types.ServiceConfig{Deploy: condition("any")}, wantErr: true, restart: "always"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.job.Name = "job"
+			web := types.ServiceConfig{Name: "web"}
+			web.DependsOn = dependsOn
+			p := &Project{Project: &types.Project{Services: types.Services{
+				"job": tt.job,
+				"web": web,
+				// Nothing waits for it to complete.
+				"db": {Name: "db", Restart: "always"},
+			}}}
+
+			warnings, err := p.CheckJobs()
+			assert.Len(t, warnings, tt.warnings)
+			if tt.wantErr {
+				require.ErrorContains(t, err, `service "job" never completes`)
+				assert.ErrorContains(t, err, "web waits for it")
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.restart, serviceRestartPolicy(jobService(tt.job)))
+			want := map[string]string{"job-1": client.DependencyCompleted}
+			if tt.wantErr {
+				want = map[string]string{}
+			}
+			assert.Equal(t, want, instanceDependencyWaits(nil, p.Project, p.Services["web"], &ResourcesOptions{}))
+		})
+	}
+}

@@ -179,6 +179,9 @@ func (c *Client) RegisterDNSWatcher() error {
 				if !inst.Created() && inst.Running() {
 					if needIPs {
 						ips, ipErr := inst.WaitIPs(ctx, dnsIPWaitTimeout)
+						if inst.Config.Job && errors.Is(ipErr, ErrNotRunning) {
+							return nil
+						}
 						if ipErr != nil {
 							return ErrDNSWatcher.Wrap(ipErr)
 						}
@@ -192,6 +195,10 @@ func (c *Client) RegisterDNSWatcher() error {
 			case ActionStart:
 				if needIPs {
 					ips, ipErr := inst.WaitIPs(ctx, dnsIPWaitTimeout)
+					// A job may have stopped again by now.
+					if inst.Config.Job && errors.Is(ipErr, ErrNotRunning) {
+						return nil
+					}
 					if ipErr != nil {
 						return ErrDNSWatcher.Wrap(ipErr)
 					}

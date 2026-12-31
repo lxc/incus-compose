@@ -107,7 +107,7 @@ func newUpFlags(f *upFlags) []cli.Flag {
 		},
 		&cli.DurationFlag{
 			Name:        "dependency-timeout",
-			Usage:       "Max time to wait for service_healthy depends_on (0 = no limit)",
+			Usage:       "Max time to wait for service_healthy and service_completed_successfully depends_on (0 = no limit)",
 			Value:       5 * time.Minute,
 			Destination: &f.Args.DependencyTimeout,
 			Sources:     cli.EnvVars("INCUS_COMPOSE_UP_DEPENDENCY_TIMEOUT"),
@@ -436,6 +436,15 @@ func up(ctx context.Context, args upArgs) error {
 			globalClient.LogError("Service not found", "service", s)
 			return errLogged.Wrap(err)
 		}
+	}
+
+	jobWarnings, err := p.CheckJobs()
+	if err != nil {
+		globalClient.LogError("Checking the services others wait on", "error", err)
+		return errLogged.Wrap(err)
+	}
+	for _, warning := range jobWarnings {
+		globalClient.LogWarn(warning)
 	}
 
 	// The services whose image is rebuilt even when one exists.
@@ -1051,13 +1060,43 @@ func buildStaleBatches(p *project.Project, c *client.Client, stale []client.Reso
 	byService := map[string][]client.Resource{}
 	var unbatched []client.Resource
 
+	staleNames := make(map[string]bool, len(stale))
+	for _, r := range stale {
+		staleNames[r.IncusName()] = true
+	}
+
 	for _, r := range stale {
 		inst, ok := r.(*client.Instance)
 		if !ok {
 			continue
 		}
 		svc, hasSvc := p.Services[inst.Config.ServiceName]
-		if hasSvc && svc.Deploy != nil && svc.Deploy.UpdateConfig != nil {
+		// The jobs start after all batches, so what waits for one that is new or
+		// recreated must not start in its batch.
+		waits := false
+		for name, condition := range inst.Config.Dependencies {
+			if condition != client.DependencyCompleted {
+				continue
+			}
+
+			dep, err := c.Resource(client.KindInstance, name, nil)
+			if err != nil {
+				continue
+			}
+
+			job, ok := dep.(*client.Instance)
+			if !ok {
+				continue
+			}
+
+			info := job.State().IncusInstance
+			// Incus reports the Unix epoch for an instance that never started.
+			if staleNames[name] || info == nil || info.LastUsedAt.Unix() <= 0 {
+				waits = true
+			}
+		}
+
+		if hasSvc && svc.Deploy != nil && svc.Deploy.UpdateConfig != nil && !inst.Config.Job && !waits {
 			byService[inst.Config.ServiceName] = append(byService[inst.Config.ServiceName], inst)
 		} else {
 			unbatched = append(unbatched, inst)

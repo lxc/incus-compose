@@ -274,13 +274,12 @@ var supportedAttributePaths = []tree.Path{
 // mere presence. These are attributes where some values are supported and
 // others are not; presence alone would fire on supported values too.
 var valueConditionalAttributes = []loader.UnsupportedAttributePattern{
-	// depends_on condition: only service_started (default) and service_healthy
-	// are honored. service_completed_successfully is not.
+	// depends_on condition: anything but the three of the compose spec.
 	{
 		Path: tree.NewPath("services", "*", "depends_on", "*", "condition"),
 		Detect: func(value any) bool {
 			s, _ := value.(string)
-			return s != "" && s != "service_started" && s != "service_healthy"
+			return s != "" && s != "service_started" && s != "service_healthy" && s != "service_completed_successfully"
 		},
 	},
 }

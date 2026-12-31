@@ -155,10 +155,13 @@ type InstanceConfig struct {
 	// NoRootDevice takes the root disk from the instance's profile instead.
 	NoRootDevice bool
 
-	// Dependencies maps dependency Incus instance names to the required health
-	// status (HealthStatusHealthy, HealthStatusStarting, HealthStatusUnhealthy).
-	// Instance.Start() blocks until all dependencies reach the required status.
+	// Dependencies maps dependency Incus instance names to HealthStatusHealthy
+	// or DependencyCompleted. Instance.Start() blocks until all are reached.
 	Dependencies map[string]string
+
+	// Job marks an instance others wait on with DependencyCompleted: it may
+	// already have stopped again when its start returns.
+	Job bool
 
 	// Priority if set sets the instance priority to this instead PriorityInstance.
 	Priority int
@@ -254,6 +257,10 @@ type Instance struct {
 
 	// image is for internal use in create operations.
 	image *Image
+
+	// jobStart is set while a Stack has this job to start, and nil for a job
+	// nothing in this process starts.
+	jobStart atomic.Pointer[jobStart]
 
 	// state is swapped whole, so a reader never sees a half-updated instance.
 	state atomic.Pointer[InstanceState]
@@ -1260,17 +1267,15 @@ func (r *Instance) Start(ctx context.Context, opts ...Option) error {
 	}
 
 	// Outside of startCtx: the dependencies have a timeout of their own.
-	if options.Healthd && !isHealthd {
-		err := r.waitForDependencies(ctx, action, options)
-		if err != nil {
-			return r.client.hookAfter(ctx, action, r, options, err)
-		}
+	err := r.waitForDependencies(ctx, action, options)
+	if err != nil {
+		return r.client.hookAfter(ctx, action, r, options, err)
 	}
 
 	startCtx, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
 
-	err := r.setHealthCheckingStopped(startCtx, false)
+	err = r.setHealthCheckingStopped(startCtx, false)
 	if err != nil {
 		return r.client.hookAfter(ctx, action, r, options, err)
 	}
@@ -1308,7 +1313,7 @@ func (r *Instance) Start(ctx context.Context, opts ...Option) error {
 		}
 	}
 
-	if options.Healthd && (hasTest || restart) && !isHealthd {
+	if options.Healthd && (hasTest || restart) && !isHealthd && !r.Config.Job {
 		r.client.globalClient.emitProgress(action, r, options, Progress{
 			Percent: -1,
 			Text:    "Waiting for the healthcheck",
@@ -1686,8 +1691,52 @@ func (r *Instance) waitForHealthCheck(ctx context.Context) error {
 	}
 }
 
-// waitForDependencies blocks until all Config.Dependencies reach their required
-// health status, or until the dependency timeout elapses; zero means no limit.
+// jobStart is the outcome of a job's start; err is set before done is closed.
+type jobStart struct {
+	done chan struct{}
+	err  error
+}
+
+// jobPollInterval is how often a running job is read while others wait for it.
+const jobPollInterval = time.Second
+
+// waitForCompletion blocks until the job this process starts has stopped again.
+// Incus keeps no exit code of the main process, so a failed job completes too.
+func (r *Instance) waitForCompletion(ctx context.Context) error {
+	start := r.jobStart.Load()
+	if start == nil {
+		return nil
+	}
+
+	// A job left over from an earlier run is stopped as well, so its state says
+	// nothing before this run has started it.
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-start.done:
+	}
+
+	if start.err != nil {
+		return start.err
+	}
+
+	state := &InstanceState{}
+	for {
+		err := r.fetch(ctx, state)
+		if err == nil && state.IncusInstance.StatusCode == incusApi.Stopped {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(jobPollInterval):
+		}
+	}
+}
+
+// waitForDependencies blocks until all Config.Dependencies are healthy or
+// completed, or until the dependency timeout elapses; zero means no limit.
 func (r *Instance) waitForDependencies(ctx context.Context, action Action, options Options) error {
 	if len(r.Config.Dependencies) == 0 {
 		return nil
@@ -1696,6 +1745,10 @@ func (r *Instance) waitForDependencies(ctx context.Context, action Action, optio
 	dTimeout := options.DependencyTimeout
 
 	for depName, requiredStatus := range r.Config.Dependencies {
+		if requiredStatus != DependencyCompleted && !options.Healthd {
+			continue
+		}
+
 		var (
 			dCtx   context.Context
 			cancel context.CancelFunc
@@ -1726,10 +1779,14 @@ func (r *Instance) waitForDependencies(ctx context.Context, action Action, optio
 			return fmt.Errorf("failed to cast the instance %q", depName)
 		}
 
-		err = inst.waitForHealthCheck(dCtx)
+		if requiredStatus == DependencyCompleted {
+			err = inst.waitForCompletion(dCtx)
+		} else {
+			err = inst.waitForHealthCheck(dCtx)
+		}
 		if err != nil {
 			cancel()
-			return fmt.Errorf("failed to wait for the dependency %q with timeout %v", depName, dTimeout)
+			return fmt.Errorf("failed to wait for the dependency %q with timeout %v: %w", depName, dTimeout, err)
 		}
 
 		cancel()
@@ -1844,7 +1901,7 @@ func (r *Instance) start(ctx context.Context, options Options) error {
 		return ErrOperation.WithText("fetch after create").Wrap(err)
 	}
 
-	if !r.Running() {
+	if !r.Running() && !r.Config.Job {
 		return ErrNotRunning.WithText("after a start")
 	}
 

@@ -39,15 +39,15 @@ You see what the watcher does, but not the logs of the services. For those run
 
 ## Options
 
-| Option                 | Description                                                             |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `--no-up`              | Do not build and start the services first                               |
-| `-q`, `--quiet`        | No build output                                                         |
-| `--timeout`            | Timeout for stopping and starting a service (default: 2m)               |
-| `--dependency-timeout` | How long to wait for `service_healthy` (default: 5m, `0` waits forever) |
-| `--scale`              | Number of instances, `web=3` (repeatable)                               |
-| `--pull`               | Pull policy: `always`, `missing` or `policy` (default), `never`         |
-| `--builder`            | Preferred builder, a name or an absolute path                           |
+| Option                 | Description                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `--no-up`              | Do not build and start the services first                                     |
+| `-q`, `--quiet`        | No build output                                                               |
+| `--timeout`            | Timeout for stopping and starting a service (default: 2m)                     |
+| `--dependency-timeout` | How long to wait for `depends_on` conditions (default: 5m, `0` waits forever) |
+| `--scale`              | Number of instances, `web=3` (repeatable)                                     |
+| `--pull`               | Pull policy: `always`, `missing` or `policy` (default), `never`               |
+| `--builder`            | Preferred builder, a name or an absolute path                                 |
 
 The options of `up --watch` are those of [`up`](up-and-down.md#up).
 
