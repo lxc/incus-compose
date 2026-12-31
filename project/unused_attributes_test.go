@@ -157,7 +157,7 @@ services:
 `)
 	findings := loadWithWarnings(t, path)
 	paths := findingPaths(findings)
-	assert.Contains(t, paths, "services.web.depends_on.db.condition")
+	assert.NotContains(t, paths, "services.web.depends_on.db.condition")
 	assert.NotContains(t, paths, "services.web.depends_on.cache.condition")
 }
 

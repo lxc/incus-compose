@@ -66,6 +66,11 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 		marks = oneOffMarks(marks)
 	}
 
+	job := oneOff == nil && len(jobDependents(p.Services, serviceName)) > 0
+	if job {
+		service = jobService(service)
+	}
+
 	config, err := instanceConfig(c, service, p.Name, defaults, marks)
 	if err != nil {
 		errs = errors.Join(errs, err)
@@ -346,6 +351,7 @@ func serviceToInstance(c *client.Client, p *types.Project, serviceName string, o
 		Profiles:      profiles,
 		Files:         instanceFiles,
 		Dependencies:  instanceDependencyWaits(c, p, service, options),
+		Job:           job,
 		Entrypoint:    service.Entrypoint,
 		Command:       service.Command,
 		GroupAdd:      service.GroupAdd,
@@ -1674,12 +1680,73 @@ func instanceSecrets(p *types.Project, service types.ServiceConfig) ([]client.In
 	return result, errs
 }
 
-// instanceDependencyWaits builds the health-wait map for depends_on entries with
-// condition: service_healthy, keyed by the dependency's sanitized instance names.
+// jobDependents returns the services waiting for the named one to complete, sorted.
+func jobDependents(services types.Services, name string) []string {
+	var dependents []string
+	for _, service := range services {
+		if service.DependsOn[name].Condition == types.ServiceConditionCompletedSuccessfully {
+			dependents = append(dependents, service.Name)
+		}
+	}
+	slices.Sort(dependents)
+
+	return dependents
+}
+
+// jobService takes the restart policy off a job: ic-healthd would start it
+// again right after it completed. CheckJobs refuses the other policies.
+func jobService(service types.ServiceConfig) types.ServiceConfig {
+	if serviceRestartPolicy(service) == "on-failure" {
+		service.Restart = "no"
+	}
+
+	return service
+}
+
+// CheckJobs returns an error for a service others wait on to complete whose
+// restart policy never lets it, and a warning where the policy is not applied.
+func (p *Project) CheckJobs() ([]string, error) {
+	var (
+		warnings []string
+		errs     error
+	)
+	for _, name := range p.ServiceNames() {
+		dependents := jobDependents(p.Services, name)
+		if len(dependents) == 0 {
+			continue
+		}
+
+		waiting := strings.Join(dependents, ", ")
+		policy := serviceRestartPolicy(p.Services[name])
+		switch policy {
+		case "always", "unless-stopped":
+			errs = errors.Join(errs, fmt.Errorf("service %q never completes with restart policy %q, but %s waits for it with service_completed_successfully", name, policy, waiting))
+		case "on-failure":
+			warnings = append(warnings, fmt.Sprintf("Service %q is not restarted on failure: %s waits for it to complete, and Incus has no exit code to tell a failure by", name, waiting))
+		}
+	}
+
+	return warnings, errs
+}
+
+// instanceDependencyWaits builds the wait map for depends_on entries with
+// condition service_healthy or service_completed_successfully, keyed by the
+// dependency's sanitized instance names.
 func instanceDependencyWaits(c *client.Client, p *types.Project, service types.ServiceConfig, options *ResourcesOptions) map[string]string {
 	deps := map[string]string{}
 	for depName, dep := range service.DependsOn {
-		if dep.Condition != types.ServiceConditionHealthy {
+		var status string
+		switch dep.Condition {
+		case types.ServiceConditionHealthy:
+			status = client.HealthStatusHealthy
+		case types.ServiceConditionCompletedSuccessfully:
+			// `up` refuses these; a start or restart of what is there must not hang.
+			policy := serviceRestartPolicy(p.Services[depName])
+			if policy == "always" || policy == "unless-stopped" {
+				continue
+			}
+			status = client.DependencyCompleted
+		default:
 			continue
 		}
 		depSvc := p.Services[depName]
@@ -1698,10 +1765,10 @@ func instanceDependencyWaits(c *client.Client, p *types.Project, service types.S
 			}
 		}
 		if depSvc.ContainerName != "" {
-			deps[client.SanitizeIncusName(depSvc.ContainerName, client.MaxIncusNameLen)] = client.HealthStatusHealthy
+			deps[client.SanitizeIncusName(depSvc.ContainerName, client.MaxIncusNameLen)] = status
 		} else {
 			for i := 1; i <= depScale; i++ {
-				deps[client.SanitizeIncusName(fmt.Sprintf("%s-%d", depName, i), client.MaxIncusNameLen)] = client.HealthStatusHealthy
+				deps[client.SanitizeIncusName(fmt.Sprintf("%s-%d", depName, i), client.MaxIncusNameLen)] = status
 			}
 		}
 	}

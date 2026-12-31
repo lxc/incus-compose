@@ -272,6 +272,34 @@ also for a service without a health check.
 
 _Since v1.0.0_. `deploy.restart_policy` since v1.4.0.
 
+## Jobs
+
+A service that runs once and stops, such as a migration, is a job when another
+service waits for it:
+
+```yaml
+services:
+  migrate:
+    image: docker.io/library/alpine:latest
+    command: ["sh", "-c", "echo migrating"]
+  app:
+    image: docker.io/library/nginx:alpine
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+```
+
+- `app` starts after `migrate` has stopped. It waits up to
+  `--dependency-timeout`.
+- Every `up` runs a stopped job again. `up --no-deps app` does not wait.
+- **A failed job counts as completed too**: Incus has no exit code of the main
+  process. Use [`pre_start`](#pre_start) if a failure has to stop the service.
+- A job with `restart: on-failure` is not restarted, and `up` prints a warning.
+  With `always` or `unless-stopped` it never completes, so `up` and `run` return
+  an error.
+
+_Since v1.6.0_
+
 ## Lifecycle Hooks (pre_start and post_start)
 
 |             | `pre_start`                                                | `post_start`                                 |

@@ -351,9 +351,7 @@ func rebuildWatchServices(ctx context.Context, p *project.Project, c *client.Cli
 		client.OptionTimeout(args.Timeout),
 		client.OptionPullMode(args.Pull),
 	)
-	if args.DependencyTimeout > 0 {
-		startOptions = append(startOptions, client.OptionDependencyTimeout(args.DependencyTimeout))
-	}
+	startOptions = append(startOptions, client.OptionDependencyTimeout(args.DependencyTimeout))
 	stack := client.NewStack(rc, client.StackWorkers(args.Workers), client.StackFailFast())
 	stack.AddOrdered(order, myResources)
 

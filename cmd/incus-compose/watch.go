@@ -43,7 +43,7 @@ func newWatchCommand() *cli.Command {
 			},
 			&cli.DurationFlag{
 				Name:    "dependency-timeout",
-				Usage:   "Max time to wait for service_healthy depends_on (0 = no limit)",
+				Usage:   "Max time to wait for service_healthy and service_completed_successfully depends_on (0 = no limit)",
 				Value:   5 * time.Minute,
 				Sources: cli.EnvVars("INCUS_COMPOSE_WATCH_DEPENDENCY_TIMEOUT"),
 			},
