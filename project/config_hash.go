@@ -17,6 +17,10 @@ import (
 
 // ServiceConfigHash returns the hash of what a service's instance is created from, config and secret contents included.
 func ServiceConfigHash(p *types.Project, service types.ServiceConfig) (string, error) {
+	if len(jobDependents(p.Services, service.Name)) > 0 {
+		service = jobService(service)
+	}
+
 	secrets, err := instanceSecrets(p, service)
 	if err != nil {
 		return "", err

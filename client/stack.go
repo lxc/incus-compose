@@ -166,8 +166,27 @@ func (s *Stack) runBatch(ctx context.Context, batch []Resource, action Action, o
 		}
 
 		task := r // capture for closure
+
+		inst, ok := r.(*Instance)
+		if !ok || action != ActionStart || !inst.Config.Job {
+			pool.Submit(func() error {
+				return RunAction(ctx, task, action, opts...)
+			})
+
+			continue
+		}
+
+		// Set before the pool runs, so no dependent can look before it.
+		start := &jobStart{done: make(chan struct{})}
+		inst.jobStart.Store(start)
 		pool.Submit(func() error {
-			return RunAction(ctx, task, action, opts...)
+			err := RunAction(ctx, task, action, opts...)
+			if !errors.Is(err, ErrRunning) {
+				start.err = err
+			}
+			close(start.done)
+
+			return err
 		})
 	}
 	if err := pool.Run(PoolRunArgs{FailFast: s.options.FailFast}); err != nil {

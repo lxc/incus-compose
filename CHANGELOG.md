@@ -68,6 +68,10 @@ form.
   commands `attach`, `bridge`, `stats` and `wait`, which do nothing and exit 0.
   `commit`, `export`, `publish`, `push` and `up --exit-code-from` return an
   error. (by @jochumdev)
+- `depends_on: { condition: service_completed_successfully }`: a service waits
+  until the job it depends on has stopped. Incus has no exit code, so a failed
+  job counts as completed too. See
+  [Jobs](docs/compose-compatibility/services.md#jobs). (by @jochumdev)
 - New `create` command, an `up` that starts nothing. (by @jochumdev)
 - More Docker Compose compatible flags: `up --force-recreate` (keeps networks
   and sidecars, unlike `--recreate`), `--no-recreate`, `--attach` and
