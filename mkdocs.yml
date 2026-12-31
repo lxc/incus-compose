@@ -59,6 +59,7 @@ nav:
   - CLI Reference:
       - CLI Reference: cli-reference/index.md
       - Up and Down: cli-reference/up-and-down.md
+      - Watch: cli-reference/watch.md
       - Images: cli-reference/images.md
       - Exec, Run and CP: cli-reference/exec-run-and-cp.md
       - Inspecting a project: cli-reference/inspect.md

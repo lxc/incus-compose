@@ -59,7 +59,8 @@ wins over the variable, and the variable over the default.
 
 The name is `INCUS_COMPOSE_<COMMAND>_<FLAG>`, so `--timeout` is
 `INCUS_COMPOSE_UP_TIMEOUT` on `up` and `INCUS_COMPOSE_DOWN_TIMEOUT` on `down`.
-`incus-compose <command> --help` shows the variable behind each flag.
+`create` reads the variables of `up`. `incus-compose <command> --help` shows the
+variable behind each flag.
 
 ```bash
 export INCUS_REMOTE=myserver
@@ -111,6 +112,7 @@ _Direct server connection (`--server-url`) since v1.3.5_
 | `INCUS_COMPOSE_DEBUG`    | `--debug`    | Debug logging                                                                      |
 | `INCUS_COMPOSE_TRACE`    | `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                             |
 | `INCUS_COMPOSE_WORKERS`  | `--workers`  | How many things run at once (default: `4`)                                         |
+| `INCUS_COMPOSE_DRY_RUN`  | `--dry-run`  | Print `incus` commands instead of running them; every other command does nothing   |
 | `NO_COLOR`               | -            | No colors, see [no-color.org](https://no-color.org/)                               |
 
 ### Shared by several commands
@@ -149,14 +151,16 @@ v1.4.0.
 A forgotten variable must not delete, replace or skip anything, so these can
 only be given on the command line:
 
-| Command                      | Flags                          |
-| ---------------------------- | ------------------------------ |
-| `up`                         | `--recreate`                   |
-| `down`                       | `--project`, `--volumes`       |
-| `kill`                       | `--signal`                     |
-| `exec`, `cp`, `port-forward` | `--dry-run`                    |
-| `backup create`              | `--name`, `--live`             |
-| `backup restore`             | `--name`, `--yes`, `--dry-run` |
+| Command          | Flags                                                   |
+| ---------------- | ------------------------------------------------------- |
+| `up`, `create`   | `--recreate`, `--force-recreate`                        |
+| `down`           | `--project`, `--volumes`                                |
+| `kill`           | `--signal`                                              |
+| `backup create`  | `--name`, `--live`                                      |
+| `backup export`  | `--name`, `--live`, `--overwrite`                       |
+| `backup restore` | `--name`, `--directory`, `--down`, `--yes`, `--dry-run` |
+
+`--no-color` and `--no-log-prefix` have none either.
 
 ## The ic-healthd daemon
 

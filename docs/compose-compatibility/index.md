@@ -35,7 +35,7 @@ WRN not used by incus-compose attribute=services.web.links
 To create everything without starting it:
 
 ```bash
-incus-compose up --no-start
+incus-compose create
 incus-compose list
 ```
 
@@ -47,7 +47,6 @@ incus-compose list
   refer to; use `file`, `content` or `environment`
 - `deploy.endpoint_mode`, `deploy.rollback_config` and
   `deploy.resources.reservations`
-- `develop`
 - `driver_opts`
 
 ## Reporting Compatibility Issues

@@ -11,7 +11,7 @@ own in between. This page says what is what.
 | project                    | project                                | Named after the directory, `name:` or `-p`, [sanitized](developer/index.md#name-sanitization) for Incus              |
 | network                    | OVN network or managed bridge          | Named `{project}-{network}`, or [a hash](compose-compatibility/differences.md#network-naming) if that is too long    |
 | named volume               | custom storage volume                  | Named `vol-{volume}`, with file ownership [shifted](compose-compatibility/differences.md#volume-permissions) for you |
-| bind mount                 | disk device                            | A path on the server; [`seed`](extras.md#volume-seeding) copies your files there                                     |
+| bind mount                 | disk device                            | A path on the server; [`seed`](extras.md#volume-seeding) and [`sync`](extras.md#volume-sync) copy your files there   |
 | `image:`                   | image                                  | Pulled once into the [cache](getting-started/index.md#image-caching), then copied into the project                   |
 | `ports:`                   | proxy device                           | Or [kernel NAT](compose-compatibility/differences.md#port-publishing), per port                                      |
 | `secrets:` and `configs:`  | files inside the instance              | See [Secrets and configs](compose-compatibility/secrets-and-configs.md)                                              |

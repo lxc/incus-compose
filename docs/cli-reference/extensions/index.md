@@ -2,15 +2,15 @@
 
 Commands that `docker compose` does not have.
 
-| Command                         | Does                                         |
-| ------------------------------- | -------------------------------------------- |
-| [`backup`](backup.md)           | Back up and restore the volumes of a project |
-| [`list`](#list)                 | List everything in the project               |
-| [`port-forward`](#port-forward) | Forward a local port into an instance        |
-| [`incus`](#incus)               | Run an `incus` command in the project        |
-| [`healthd`](#healthd)           | Manage the ic-healthd sidecar                |
-| [`dns`](#dns)                   | Manage the ic-dns sidecar                    |
-| [`self-update`](#self-update)   | Update incus-compose                         |
+| Command                         | Does                                                 |
+| ------------------------------- | ---------------------------------------------------- |
+| [`backup`](backup.md)           | Back up, export and restore the volumes of a project |
+| [`list`](#list)                 | List everything in the project                       |
+| [`port-forward`](#port-forward) | Forward a local port into an instance                |
+| [`incus`](#incus)               | Run an `incus` command in the project                |
+| [`healthd`](#healthd)           | Manage the ic-healthd sidecar                        |
+| [`dns`](#dns)                   | Manage the ic-dns sidecar                            |
+| [`self-update`](#self-update)   | Update incus-compose                                 |
 
 ## list
 
@@ -44,10 +44,9 @@ incus-compose port-forward db 5432 15432    # 127.0.0.1:15432 -> 5432 in db
 incus-compose port-forward db 5432 0.0.0.0:15432
 ```
 
-| Option      | Description                                     |
-| ----------- | ----------------------------------------------- |
-| `--index`   | Which replica, counted from 0 (default: 0)      |
-| `--dry-run` | Print the `incus` command instead of running it |
+| Option    | Description                                |
+| --------- | ------------------------------------------ |
+| `--index` | Which replica, counted from 0 (default: 0) |
 
 `LISTEN_PORT` defaults to `TARGET_PORT`. Either can have an address in front,
 IPv6 in square brackets. The command uses your local `incus` client and runs
@@ -138,8 +137,8 @@ _Changed in v1.5.0_: the download is verified.
 
 ## Environment variables
 
-Every option except `port-forward --dry-run` can also be set with a variable,
-named `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
+Every option can also be set with a variable, named
+`INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
 [Environment Variables](../../environment-variables.md#cli-configuration) for
 the ones that several commands share.
 
