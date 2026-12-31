@@ -30,6 +30,11 @@ func (p *Plugin) restartSweep(ctx context.Context) {
 		p.sweeperCancel()
 	}
 
+	// What happened while the stream was down was announced to nobody.
+	p.sweepTrusted = false
+	p.sweepBroken = true
+	p.suspects.due = nil
+
 	sweepCtx, stopSweeping := context.WithCancel(ctx)
 	p.sweeperCancel = stopSweeping
 
@@ -40,6 +45,17 @@ func (p *Plugin) restartSweep(ctx context.Context) {
 func (p *Plugin) acceptSweep(ctx context.Context, msg sweepMsg) {
 	switch msg.action {
 	case sweepActionProjects:
+		p.sweepBroken = false
+		p.sweptBefore, p.swept = p.swept, msg.names
+
+		// Only what is left over: nobody asks for the event of a new project, it
+		// is read with the first instance event in it.
+		for _, project := range missing(p.state.projects, msg.listed) {
+			if p.state.projectConfig(project) != nil {
+				p.suspect(kindProject, project, project, correctionLeftover)
+			}
+		}
+
 		p.state.pruneProjects(msg.names)
 
 		// The run lists, this plugin reads: a project's own configuration is
@@ -54,13 +70,30 @@ func (p *Plugin) acceptSweep(ctx context.Context, msg sweepMsg) {
 		}
 
 	case sweepActionNetworks:
+		held, ok := p.state.projects[msg.project]
+		if ok {
+			for _, network := range missing(held.networks, msg.names) {
+				// Incus announces nothing for an interface it does not manage.
+				if held.networks[network].Managed() {
+					p.suspect(kindNetwork, msg.project, network, correctionLeftover)
+				}
+			}
+		}
+
 		p.state.pruneNetworks(msg.project, msg.names)
 
 	case sweepActionInstances:
+		for _, instance := range msg.names {
+			if p.state.instance(msg.project, instance) == nil {
+				p.suspect(kindInstance, msg.project, instance, correctionMissing)
+			}
+		}
+
 		// Through accept, which is where a delete drops the instance and its
 		// archive entry: a name Incus no longer lists is gone the same way one
 		// it announced is, and nothing downstream can tell them apart.
 		for _, s := range p.state.missingInstances(msg.project, msg.names) {
+			p.suspect(kindInstance, s.project, s.instance, correctionLeftover)
 			p.accept(ctx, iutil.NewEvent(time.Now(),
 				incusapi.EventLifecycleInstanceDeleted, s.project, s.instance, ""))
 		}
@@ -70,6 +103,10 @@ func (p *Plugin) acceptSweep(ctx context.Context, msg sweepMsg) {
 		}
 
 	case sweepActionNetwork:
+		if msg.network.Managed && !p.state.holdsNetwork(msg.network.Project, msg.network.Name) {
+			p.suspect(kindNetwork, msg.network.Project, msg.network.Name, correctionMissing)
+		}
+
 		p.state.setNetwork(*msg.network)
 
 	case sweepActionNetworksWarm:
@@ -90,6 +127,9 @@ func (p *Plugin) acceptSweep(ctx context.Context, msg sweepMsg) {
 		p.sweepEnd(ctx)
 
 	case sweepActionFailed:
+		p.sweepTrusted = false
+		p.sweepBroken = true
+
 		if p.opts.Metrics {
 			sweepsTotal.WithLabelValues("failed").Inc()
 		}
@@ -105,6 +145,7 @@ func (p *Plugin) acceptSweep(ctx context.Context, msg sweepMsg) {
 // and a run reaching its end is when that becomes true.
 func (p *Plugin) sweepEnd(ctx context.Context) {
 	p.sweepEnding = false
+	p.sweepTrusted = !p.sweepBroken
 	if p.opts.Metrics {
 		sweepsTotal.WithLabelValues("success").Inc()
 	}

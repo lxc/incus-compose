@@ -188,6 +188,16 @@ func (s *state) network(project, name string) (*iutil.Network, string, bool) {
 	return nil, "", false
 }
 
+// holdsNetwork reports whether one project's own network is held.
+func (s *state) holdsNetwork(project, name string) bool {
+	p, ok := s.projects[project]
+	if !ok {
+		return false
+	}
+
+	return p.networks[name] != nil
+}
+
 // setProject records a project's own configuration, as it was read.
 func (s *state) setProject(name string, config map[string]string) {
 	s.dirty = true
