@@ -44,6 +44,9 @@ type sweepMsg struct {
 	// names is the whole of one scope, as the listing answered it.
 	names []string
 
+	// listed is every project Incus has, where names is only the served ones.
+	listed []string
+
 	// network is one network read whole.
 	network *incusapi.Network
 
@@ -184,7 +187,7 @@ func sweepProjects(ctx context.Context, logger *slog.Logger, a sweepArgs) (serve
 		}
 	}
 
-	err = sweepSend(ctx, a.sweepOut, sweepMsg{action: sweepActionProjects, names: served})
+	err = sweepSend(ctx, a.sweepOut, sweepMsg{action: sweepActionProjects, names: served, listed: names})
 	if err != nil {
 		return nil, nil, err
 	}
