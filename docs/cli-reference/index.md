@@ -26,7 +26,7 @@ The commands are those of `docker compose`, plus a few of our own.
 | [Backup](extensions/backup.md)    | `backup`                                                         |
 
 `incus-compose version` prints the version, `--short` only the number,
-`--format json` as JSON.
+`--format json` as JSON. _Both since v1.6.0_
 
 ## Instance Lifecycle
 
@@ -82,15 +82,15 @@ They go before the command. Each has an
 
 **Output**
 
-| Option       | Description                                                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--ansi`     | Colors: `never`, `always`, `auto` (default)                                                                                                     |
-| `--progress` | Progress: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_                                                                     |
-| `--debug`    | Debug logging                                                                                                                                   |
-| `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                                                                                          |
-| `--dry-run`  | Print the `incus` command instead of running it. For `exec`, `cp`, `rm`, `top`, `events`, `port-forward` and `incus`; other commands do nothing |
-| `--workers`  | How many things to do at once (default: `4`)                                                                                                    |
-| `--parallel` | The same as `--workers`, as `docker compose` calls it. `-1` keeps the value of `--workers`                                                      |
+| Option       | Description                                                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--ansi`     | Colors: `never`, `always`, `auto` (default)                                                                                                                     |
+| `--progress` | Progress: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_                                                                                     |
+| `--debug`    | Debug logging                                                                                                                                                   |
+| `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                                                                                                          |
+| `--dry-run`  | Print the `incus` command instead of running it. For `exec`, `cp`, `rm`, `top`, `events`, `port-forward` and `incus`; other commands do nothing. _Since v1.6.0_ |
+| `--workers`  | How many things to do at once (default: `4`)                                                                                                                    |
+| `--parallel` | The same as `--workers`, as `docker compose` calls it. `-1` keeps the value of `--workers`. _Since v1.6.0_                                                      |
 
 [`NO_COLOR`](https://no-color.org/) is respected.
 
@@ -134,6 +134,8 @@ succeed, so scripts keep running: `up -d` already waits. `commit`, `export`,
 `publish` and `push` are an error, since a script goes on to use what they
 produce. The global `--all-resources` and `--compatibility` are ignored with a
 warning.
+
+_Since v1.6.0_
 
 For anything else there is [`incus-compose incus`](extensions/index.md#incus),
 which runs any `incus` command in the project.

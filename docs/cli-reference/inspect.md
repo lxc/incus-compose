@@ -36,17 +36,17 @@ networks, volumes and sidecars as well.
 incus-compose ps [SERVICE...]
 ```
 
-| Option          | Description                                                                  |
-| --------------- | ---------------------------------------------------------------------------- |
-| `-a`, `--all`   | Include stopped instances                                                    |
-| `-q`, `--quiet` | Only the names of the instances                                              |
-| `--services`    | Only the names of the services                                               |
-| `--status`      | Only instances with this status: `running`, `stopped`, `paused` (repeatable) |
-| `--filter`      | `status=<status>`, the same (repeatable)                                     |
-| `--orphans`     | Include instances of services that are no longer in the compose file         |
-| `--with-deps`   | Include [linked services](index.md#linked-services)                          |
-| `--no-trunc`    | Do not cut long cells to the width of the terminal                           |
-| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header         |
+| Option          | Description                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `-a`, `--all`   | Include stopped instances                                                                    |
+| `-q`, `--quiet` | Only the names of the instances                                                              |
+| `--services`    | Only the names of the services                                                               |
+| `--status`      | Only instances with this status: `running`, `stopped`, `paused` (repeatable). _Since v1.6.0_ |
+| `--filter`      | `status=<status>`, the same (repeatable). _Since v1.6.0_                                     |
+| `--orphans`     | Include instances of services that are no longer in the compose file. _Since v1.6.0_         |
+| `--with-deps`   | Include [linked services](index.md#linked-services)                                          |
+| `--no-trunc`    | Do not cut long cells to the width of the terminal. _Since v1.6.0_                           |
+| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header                         |
 
 `PORTS` lists the published ports, `0.0.0.0:49153->8888/tcp`. An instance marked
 `(config changed)` is
@@ -71,6 +71,8 @@ and who uses it.
 _Since v1.0.0_. `(config changed)` since v1.4.0, `PORTS`, `compact` and
 `,noheader` since v1.5.0.
 
+_Since v1.6.0_
+
 ## config
 
 Check the compose file and print it with everything merged and filled in.
@@ -84,15 +86,15 @@ incus-compose config [SERVICE...]
 | `-q`, `--quiet`                                                               | Only check                                                                                                        |
 | `--format`                                                                    | `yaml` (default) or `json`                                                                                        |
 | `-o`, `--output`                                                              | Write to a file                                                                                                   |
-| `--services`, `--volumes`, `--networks`, `--profiles`, `--images`, `--models` | Print only these names, one per line                                                                              |
+| `--services`, `--volumes`, `--networks`, `--profiles`, `--images`, `--models` | Print only these names, one per line. _`--models` since v1.6.0_                                                   |
 | `--hash`                                                                      | Print the [config hash](up-and-down.md#when-an-instance-is-recreated) of services, `a,b` or `'*'`. _Since v1.4.0_ |
 | `--environment`                                                               | Print the variables used to fill in the file                                                                      |
 | `--variables`                                                                 | Print the variables the file uses, with their defaults                                                            |
-| `--no-interpolate`                                                            | Leave variables such as `${TAG}` as they are                                                                      |
-| `--no-path-resolution`                                                        | Leave relative paths as they are                                                                                  |
-| `--no-env-resolution`                                                         | Do not read the `env_file` of services                                                                            |
-| `--no-normalize`                                                              | Do not normalize the model                                                                                        |
-| `--no-consistency`                                                            | Do not check that the model is consistent                                                                         |
+| `--no-interpolate`                                                            | Leave variables such as `${TAG}` as they are. _Since v1.6.0_                                                      |
+| `--no-path-resolution`                                                        | Leave relative paths as they are. _Since v1.6.0_                                                                  |
+| `--no-env-resolution`                                                         | Do not read the `env_file` of services. _Since v1.6.0_                                                            |
+| `--no-normalize`                                                              | Do not normalize the model. _Since v1.6.0_                                                                        |
+| `--no-consistency`                                                            | Do not check that the model is consistent. _Since v1.6.0_                                                         |
 
 `--lock-image-digests` and `--resolve-image-digests` are ignored with a warning.
 
@@ -106,15 +108,15 @@ Show the output of the instances.
 incus-compose logs [SERVICE...]
 ```
 
-| Option               | Description                                           |
-| -------------------- | ----------------------------------------------------- |
-| `-f`, `--follow`     | Keep reading                                          |
-| `-n`, `--tail`       | Only the last lines of each instance (default: `all`) |
-| `-t`, `--timestamps` | Show timestamps                                       |
-| `--index`            | Only this replica, counted from 0                     |
-| `--no-log-prefix`    | Leave out the name in front of each line              |
-| `--no-color`         | No colors                                             |
-| `--since`, `--until` | Accepted, but do nothing                              |
+| Option               | Description                                                           |
+| -------------------- | --------------------------------------------------------------------- |
+| `-f`, `--follow`     | Keep reading                                                          |
+| `-n`, `--tail`       | Only the last lines of each instance (default: `all`). _Since v1.6.0_ |
+| `-t`, `--timestamps` | Show timestamps. _Since v1.6.0_                                       |
+| `--index`            | Only this replica, counted from 0. _Since v1.6.0_                     |
+| `--no-log-prefix`    | Leave out the name in front of each line. _Since v1.6.0_              |
+| `--no-color`         | No colors. _Since v1.6.0_                                             |
+| `--since`, `--until` | Accepted, but do nothing. _Since v1.6.0_                              |
 
 _Since v1.0.0_
 
@@ -150,7 +152,7 @@ incus-compose events
 | `-t`, `--type`       | `lifecycle` (default), `logging` or `operation` (repeatable) |
 | `--format`           | `pretty` (default), `yaml` or `json`                         |
 | `--json`             | Short for `--format=json`                                    |
-| `--since`, `--until` | Accepted, but do nothing                                     |
+| `--since`, `--until` | Accepted, but do nothing. _Since v1.6.0_                     |
 
 ```bash
 incus-compose events --json | jq -r .action
