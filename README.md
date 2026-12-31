@@ -56,6 +56,8 @@ what it brings and which tasks `incus-compose` fits.
   [Health Checking](https://incus-compose.org/compose/healthd).
 - **Made for remote servers.** Run the same file on
   [several servers, from any client](https://incus-compose.org/compose/why-incus#one-compose-file-many-servers-any-client).
+  [`up --watch`](https://incus-compose.org/compose/cli-reference/watch) syncs
+  your edits, and
   [`port-forward`](https://incus-compose.org/compose/cli-reference/extensions#port-forward)
   reaches ports you never published.
 - **Images** from any OCI registry, cached on the server for all stacks, or
@@ -68,7 +70,8 @@ what it brings and which tasks `incus-compose` fits.
   the storage pool you choose.
 - **Backups.**
   [`backup`](https://incus-compose.org/compose/cli-reference/extensions/backup)
-  keeps restore points of your named volumes.
+  keeps restore points of your named volumes, and exports them to files you can
+  restore on another server.
 - **Air-gapped.** After one `pull`, `up --pull never` runs without a registry.
   See
   [Air-gapped and Proxied Installs](https://incus-compose.org/compose/air-gapped).

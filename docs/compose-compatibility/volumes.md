@@ -6,8 +6,9 @@ Supported:
 - [external volumes](#external-volumes)
 - volumes an [image declares](#image-volumes)
 - bind mounts: directly when Incus runs on your machine, or
-  [copied](../extras.md#volume-seeding) to any server. For a path on the server
-  itself see [Remote bind mounts](../extras.md#remote-bind-mounts)
+  [copied](../extras.md#volume-seeding) and [mirrored](../extras.md#volume-sync)
+  to any server. For a path on the server itself see
+  [Remote bind mounts](../extras.md#remote-bind-mounts)
 - `read_only`
 - `tmpfs`, with an optional `size`
 - the storage pool, with [`x-incus-compose.pool`](../extras.md#volume-pool)
@@ -36,7 +37,7 @@ volumes:
     name: family-photos # the Incus volume is vol-family-photos
 ```
 
-`incus-compose list` shows both names.
+`incus-compose volumes` shows both names.
 
 _`name:` since v1.5.0_
 

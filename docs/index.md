@@ -81,6 +81,7 @@ New to Incus? [Why Incus?](why-incus.md) explains what it brings and which tasks
   [Health Checking](healthd.md).
 - **Made for remote servers.** Run the same file on
   [several servers, from any client](why-incus.md#one-compose-file-many-servers-any-client).
+  [`up --watch`](cli-reference/watch.md) syncs your edits, and
   [`port-forward`](cli-reference/extensions/index.md#port-forward) reaches ports
   you never published.
 - **Images** from any OCI registry, cached on the server for all stacks, or
@@ -90,7 +91,8 @@ New to Incus? [Why Incus?](why-incus.md) explains what it brings and which tasks
   and ACLs, and [volumes](compose-compatibility/volumes.md) on the storage pool
   you choose.
 - **Backups.** [`backup`](cli-reference/extensions/backup.md) keeps restore
-  points of your named volumes.
+  points of your named volumes, and exports them to files you can restore on
+  another server.
 - **Air-gapped.** After one `pull`, `up --pull never` runs without a registry.
   See [Air-gapped and Proxied Installs](air-gapped.md).
 - **All of Incus.** `x-incus` passes any project, instance, network or volume

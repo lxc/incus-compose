@@ -315,10 +315,40 @@ back out, so it does not replace a named volume for data you mean to keep.
 
 Seeding is off by default: bind mounts are plain pass-through unless you ask.
 
+[`watch` and `up --watch`](cli-reference/watch.md) also watch seed sources.
+Directory changes run `Ensure` then `Start` on each changed volume, with a 500
+ms backoff before every lifecycle call, without restarting the consumer.
+Single-file changes restart the consuming replicas and update their config hash.
+Seeding remains one-way and does not delete extra files from the volume.
+
 _Since v1.0.0_
 
 _Changed in v1.5.3_: directories are copied on `start` and `restart` too, not
 only on `up`.
+
+### Volume sync
+
+`x-incus-compose.sync: true` is the all-in alternative to `seed`: the volume
+becomes a mirror of the source directory. Every `up` and `start`, and every
+change while [`watch`](cli-reference/watch.md) runs, copies the source and
+**deletes everything else** from the volume:
+
+```yaml
+services:
+  hugo:
+    image: ghcr.io/gohugoio/hugo:latest
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        x-incus-compose:
+          sync: true
+```
+
+> **Warning:** That includes what the application wrote there itself. Use `seed`
+> where it has to keep files next to yours.
+
+A single file has nothing to delete, so there `sync` does the same as `seed`.
 
 ### Remote bind mounts
 

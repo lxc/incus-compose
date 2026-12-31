@@ -6,6 +6,9 @@ for creating and removing them.
 They act on the services you name, or on all. `--with-deps` includes the
 [linked services](index.md#linked-services).
 
+Instances you added with `up --scale` are included. Only a `--scale` for the
+same service on `start`, `stop`, `restart` or `kill` changes how many there are.
+
 ## start
 
 Start stopped services.
@@ -19,6 +22,10 @@ incus-compose start [SERVICE...]
 | `--timeout`   | Timeout for starting (default: 2m)                        |
 | `--with-deps` | Start linked services too                                 |
 | `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
+| `--no-color`  | No colors                                                 |
+
+`start` always waits, so `--wait` changes nothing. `--wait-timeout` is ignored
+with a warning.
 
 _Since v1.0.0_
 
@@ -36,6 +43,7 @@ incus-compose stop [SERVICE...]
 | `--timeout`   | Time to shut down (default: 10s, at least 1s)             |
 | `--with-deps` | Stop linked services too                                  |
 | `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
+| `--no-color`  | No colors                                                 |
 
 _Since v1.0.0_
 
@@ -50,11 +58,13 @@ Stop running services at once.
 incus-compose kill [SERVICE...]
 ```
 
-| Option           | Description                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------- |
-| `-s`, `--signal` | `SIGKILL`, `KILL` or `9`, the default. Incus cannot deliver other signals, so they are an error |
-| `--with-deps`    | Kill linked services too                                                                        |
-| `--scale`        | Number of instances, `web=3` (repeatable). _Since v1.5.0_                                       |
+| Option             | Description                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `-s`, `--signal`   | `SIGKILL`, `KILL` or `9`, the default. Incus cannot deliver other signals, so they are an error |
+| `--with-deps`      | Kill linked services too                                                                        |
+| `--remove-orphans` | Remove instances of services that are no longer in the compose file                             |
+| `--scale`          | Number of instances, `web=3` (repeatable). _Since v1.5.0_                                       |
+| `--no-color`       | No colors                                                                                       |
 
 _Since v1.3.0_
 
@@ -70,7 +80,9 @@ incus-compose restart [SERVICE...]
 | ------------- | --------------------------------------------------------- |
 | `--timeout`   | Timeout for stopping and starting (default: 2m)           |
 | `--with-deps` | Restart linked services too                               |
+| `--no-deps`   | Restart only the named services, which is the default     |
 | `--scale`     | Number of instances, `web=3` (repeatable). _Since v1.5.0_ |
+| `--no-color`  | No colors                                                 |
 
 _Since v1.0.0_
 
@@ -86,6 +98,7 @@ incus-compose unpause [SERVICE...]
 | Option        | Description         |
 | ------------- | ------------------- |
 | `--with-deps` | Linked services too |
+| `--no-color`  | No colors           |
 
 A paused service keeps its memory, its address and its open files, but nothing
 in it runs. `ps` shows it as `Frozen`. Services are paused before the ones they
@@ -97,8 +110,8 @@ _Since v1.3.0_
 
 ## Environment variables
 
-Every option except `kill --signal` can also be set with a variable, named
-`INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
+Every option except `kill --signal` and `--no-color` can also be set with a
+variable, named `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
 [Environment Variables](../environment-variables.md#cli-configuration) for the
 ones that several commands share.
 

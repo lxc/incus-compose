@@ -74,8 +74,11 @@ flowchart TD
     P -->|no| B
     F -->|yes| B["run the builder,<br/>without a lock"]
     B --> LK["lock the alias"]
-    LK --> UP["replace the stored one,<br/>unlock"]
-    UP --> CP["copy to the project"]
+    LK --> H{"same build hash<br/>in the store?"}
+    H -->|yes| UL["keep it, unlock"]
+    H -->|no| UP["replace it with<br/>the new one, unlock"]
+    UL --> CP["copy to the project"]
+    UP --> CP
     CP --> DONE
 ```
 
@@ -84,6 +87,12 @@ and every project after it copies. A client without a builder can use an image
 that somebody else built.
 
 Only the import holds the lock, so a slow build holds up nobody.
+
+The hash is the image ID the builder reports, or a SHA-256 over architecture,
+config and root filesystem for a custom builder. It is kept in
+`user.incus-compose.build-hash`. `SOURCE_DATE_EPOCH` keeps the timestamps
+stable, so the same input gives the same hash. Podman before 5.6.0 and Buildah
+before 1.41.0 cannot do that, so their builds are always imported again.
 
 A build can only target an architecture the connected server runs, because that
 server has to import it. `no_cache: true` builds straight into the project.

@@ -2,16 +2,16 @@
 
 Supported keys, with a link where there is more to say:
 
-| Topic       | Keys                                                                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image       | `image`, `platform`, [`build`](../builds.md)                                                                                                          |
-| Process     | [`command`, `entrypoint`](#entrypoint-and-command), [`user`](#user), `group_add`, `working_dir`, `privileged`, [`sysctls`](#sysctls)                  |
-| Environment | [`environment`, `env_file`](#environment), `secrets`, `configs`                                                                                       |
-| Metadata    | [`labels`](#labels), `label_file`, `container_name`, `profiles`                                                                                       |
-| Network     | `ports`, `networks`, `mac_address`, [`dns`, `dns_search`, `domainname`](#dns)                                                                         |
-| Storage     | `volumes`, `tmpfs`, `shm_size`                                                                                                                        |
-| Lifecycle   | `depends_on`, [`restart`](#restart-policies), [`healthcheck`](#health-checks), [`pre_start`, `post_start`](#lifecycle-hooks-pre_start-and-post_start) |
-| Resources   | [`deploy`](#deploy-and-resource-limits), `cpus`, `mem_limit`                                                                                          |
+| Topic       | Keys                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image       | `image`, `platform`, [`build`](../builds.md)                                                                                                                                             |
+| Process     | [`command`, `entrypoint`](#entrypoint-and-command), [`user`](#user), `group_add`, `working_dir`, `privileged`, [`sysctls`](#sysctls)                                                     |
+| Environment | [`environment`, `env_file`](#environment), `secrets`, `configs`                                                                                                                          |
+| Metadata    | [`labels`](#labels), `label_file`, `container_name`, `profiles`                                                                                                                          |
+| Network     | `ports`, `networks`, `mac_address`, [`dns`, `dns_search`, `domainname`](#dns)                                                                                                            |
+| Storage     | `volumes`, `tmpfs`, `shm_size`                                                                                                                                                           |
+| Lifecycle   | `depends_on`, [`restart`](#restart-policies), [`healthcheck`](#health-checks), [`pre_start`, `post_start`](#lifecycle-hooks-pre_start-and-post_start), [`develop.watch`](#develop-watch) |
+| Resources   | [`deploy`](#deploy-and-resource-limits), `cpus`, `mem_limit`                                                                                                                             |
 
 See [Networks](networks.md), [Volumes](volumes.md) and
 [Secrets and configs](secrets-and-configs.md) for those, and
@@ -343,3 +343,8 @@ services:
 | `environment` | Variables                                                                                   |
 
 _Since v1.4.0_
+
+## Develop Watch
+
+All actions of `develop.watch` are supported: `sync`, `sync+restart`,
+`sync+exec`, `restart` and `rebuild`. See [Watch](../cli-reference/watch.md).

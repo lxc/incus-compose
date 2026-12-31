@@ -28,6 +28,7 @@ The design in five points:
 | `iclient/`           | The [Incus API client](iclient.md), a fork of the upstream one      |
 | `ievent/`            | The [event chain](ievent/index.md) both daemons are built on        |
 | `incustrust/`        | How the daemons get and keep a trusted certificate                  |
+| `watcher/`           | Tells `watch` which files changed. Knows nothing about compose      |
 | `shared/`            | Code that the CLI and the daemons use                               |
 | `internal/`          | The [progress](progress.md) renderer and [test helpers](testing.md) |
 

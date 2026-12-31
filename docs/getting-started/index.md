@@ -195,10 +195,10 @@ incus-compose --remote homeserver up -d
 
 Two things depend on where the server is:
 
-|                                    | Server on this machine     | Server elsewhere                                                   |
-| ---------------------------------- | -------------------------- | ------------------------------------------------------------------ |
-| Bind mounts                        | work                       | need [`seed`](../extras.md#volume-seeding), which copies the files |
-| Health checks over the Unix socket | need an address, see below | -                                                                  |
+|                                    | Server on this machine     | Server elsewhere                                                                                       |
+| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Bind mounts                        | work                       | need [`seed`](../extras.md#volume-seeding) or [`sync`](../extras.md#volume-sync), which copy the files |
+| Health checks over the Unix socket | need an address, see below | -                                                                                                      |
 
 A bind mount is opened by the server, so the path has to exist there. If it
 does, and you mean that path, see
