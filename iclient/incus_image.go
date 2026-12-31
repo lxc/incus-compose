@@ -17,6 +17,21 @@ import (
 // incusImagesPath is the collection every image call hangs off.
 const incusImagesPath = "/images"
 
+// GetImages returns the images of a project.
+func (c *Connection) GetImages(ctx context.Context, project string) ([]api.Image, error) {
+	query := url.Values{}
+	query.Set("recursion", "1")
+
+	images := []api.Image{}
+
+	_, err := c.getStruct(ctx, project, incusImagesPath, query, &images)
+	if err != nil {
+		return nil, err
+	}
+
+	return images, nil
+}
+
 // GetImage returns one image and its ETag.
 func (c *Connection) GetImage(ctx context.Context, project string, fingerprint string, args *GetImageArgs) (*api.Image, string, error) {
 	if args == nil {

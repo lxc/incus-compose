@@ -57,7 +57,7 @@ incus-compose backup export [SERVICE...] --directory DIR
 | `--directory`, `-d` | Directory to write to; required                   |
 | `--overwrite`       | Replace the export already in the directory       |
 | `--name`            | Export this run instead of taking a temporary one |
-| `--images`          | Export the images too                             |
+| `--images`          | Export the images too, the sidecars' included     |
 | `--live`            | Copy while the services run, as for `create`      |
 | `--pool`            | Storage pool of the backup volumes                |
 
@@ -65,9 +65,10 @@ Without `--name` it takes a run as `create` does, stopping the services for it,
 and deletes that run again afterwards. `--name` exports a run as it was taken,
 so it goes with neither services nor `--live`.
 
-`--images` adds the images the services run from, and those of an ic-healthd or
-ic-dns sidecar living in the project (`scope: project`). It fails when one is
-missing rather than pulling it.
+`--images` adds the images the services run from, and those of ic-healthd,
+ic-dns and ic-sleep, the helper of `run` and init containers. It fails when the
+image of a service is missing rather than pulling it. The other three are
+fetched when missing, with a warning when that fails.
 
 The directory has to be empty or missing. `--overwrite` replaces the export in
 it, once the new one is complete, and leaves files that are not part of it
@@ -177,9 +178,12 @@ that exists already is refused. A volume the compose file does not have is
 skipped.
 
 Images are loaded into the project, not into the cache, and skipped when the
-project has them. An image that is there under the same name but differs is
-replaced, or refused when the project shares its images with the default
-project.
+project has them. Those of ic-healthd, ic-dns and ic-sleep go into the global
+project and the cache instead, so every project on the host can use them. A
+sidecar with `scope: project` keeps its image in the project, and a restricted
+certificate leaves the cache alone. An image that is there under the same name
+but differs is replaced, or refused when the project shares its images with the
+default project.
 
 _Since v1.6.0_
 

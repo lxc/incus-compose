@@ -38,6 +38,9 @@ type backupVolumeFile struct {
 type backupImageFile struct {
 	client.ImageExport
 
+	// Global is set for an image of the global project, not the compose one.
+	Global bool `json:"global,omitempty"`
+
 	// Files holds the metadata and then the rootfs, or one unified image.
 	Files []string `json:"files"`
 }

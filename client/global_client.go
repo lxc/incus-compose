@@ -652,6 +652,11 @@ func (c *GlobalClient) detectStoragePool() error {
 	return nil
 }
 
+// ImageCache returns the client of the image cache project, nil without a cache.
+func (c *GlobalClient) ImageCache() *Client {
+	return c.imageCache
+}
+
 // setupImageCache configures the image cache based on CacheProject or defaults.
 func (c *GlobalClient) setupImageCache() error {
 	if c.config.CacheProject != "" {

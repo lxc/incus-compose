@@ -458,6 +458,11 @@ func TestIncusRequestURLs(t *testing.T) {
 			"/1.0/instances/a%2Fb?project=myproject",
 		},
 		{
+			"GetImages", `[]`,
+			func(c *Connection) error { _, err := c.GetImages(ctx, "myproject"); return err },
+			"/1.0/images?project=myproject&recursion=1",
+		},
+		{
 			"GetStoragePool", `{"name":"default","driver":"zfs"}`,
 			func(c *Connection) error { _, _, err := c.GetStoragePool(ctx, "default"); return err },
 			"/1.0/storage-pools/default",

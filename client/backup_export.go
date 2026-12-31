@@ -162,6 +162,12 @@ type ImageExport struct {
 	Size int64 `json:"-"`
 }
 
+// ImageCacheAlias returns the alias the image cache holds an image of that
+// Incus architecture under.
+func ImageCacheAlias(alias string, architecture string) string {
+	return alias + "/" + archPlatform(architecture)
+}
+
 // ProjectImages returns the images behind the aliases in the project, one entry
 // per image however many of the aliases point to it.
 func ProjectImages(ctx context.Context, c *Client, aliases []string) ([]*ImageExport, error) {

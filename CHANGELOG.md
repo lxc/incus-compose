@@ -56,8 +56,8 @@ form.
   makes the volume a mirror of the source directory: `up`, `start` and `watch`
   also delete everything that is not in the source. (by @jochumdev)
 - `backup export -d DIR` writes a backup to files, with `--images` the project's
-  images too, and `backup restore -d DIR` loads them on another host. (by
-  @jochumdev)
+  images and those of ic-healthd, ic-dns and ic-sleep too, and
+  `backup restore -d DIR` loads them on another host. (by @jochumdev)
 - `backup restore --down` runs `down --volumes` first, and `backup restore`
   creates a missing project and missing volumes. (by @jochumdev)
 - New `scale SERVICE=REPLICAS...` command sets the replica count of services
