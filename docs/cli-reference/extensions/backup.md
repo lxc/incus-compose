@@ -43,8 +43,8 @@ incus-compose backup create [SERVICE...]
 | `--live` | Copy while the services run. The copy is like after a power failure |
 | `--pool` | Storage pool for the backup volumes                                 |
 
-Without `--live` the services in scope are stopped for the copy and started
-again afterwards.
+Without `--live` the running services in scope are stopped for the copy and
+started again afterwards. Those already stopped stay stopped, _since v1.6.0_.
 
 ## backup export
 

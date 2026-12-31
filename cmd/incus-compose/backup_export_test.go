@@ -65,6 +65,54 @@ func volumeConfig(t *testing.T, c *client.Client, name string) map[string]string
 	return v.Config
 }
 
+func TestE2EBackupExportKeepsStopped(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	t.Parallel()
+
+	compose := filepath.Join(t.TempDir(), "compose.yaml")
+	err := os.WriteFile(compose, []byte(`
+services:
+  app:
+    image: docker.io/library/busybox:glibc
+    entrypoint: ["sh"]
+    volumes:
+      - data:/data
+  other:
+    image: docker.io/library/busybox:glibc
+    entrypoint: ["sh"]
+volumes:
+  data:
+`), 0o600)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+	t.Cleanup(func() { deleteBackupProject(context.Background(), t, pn) })
+
+	run := func(args ...string) {
+		t.Helper()
+
+		_, err := testlib.RunCompose(ctx, t, pn, "", nil, append([]string{"-f", compose}, args...)...)
+		require.NoError(t, err)
+	}
+
+	run("up", "--detach")
+	c := projectClient(ctx, t, pn)
+
+	run("stop", "app")
+	run("backup", "export", "-d", filepath.Join(t.TempDir(), "partial"))
+	assert.Equal(t, "Stopped", instanceStatus(t, c, "app-1"), "a stopped service must stay stopped")
+	assert.Equal(t, "Running", instanceStatus(t, c, "other-1"), "a running service must run again")
+
+	run("stop")
+	run("backup", "export", "-d", filepath.Join(t.TempDir(), "stopped"))
+	assert.Equal(t, "Stopped", instanceStatus(t, c, "app-1"), "a stopped project must stay stopped")
+	assert.Equal(t, "Stopped", instanceStatus(t, c, "other-1"), "a stopped project must stay stopped")
+}
+
 func TestE2EBackupExportRoundTrip(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)
