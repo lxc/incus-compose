@@ -71,6 +71,26 @@ export INCUS_COMPOSE_RUN_PULL=never
 
 _Since v1.2.0_
 
+## Moving a project to a disconnected host
+
+`backup export --images` writes the project's volumes and images to files, which
+is the way in when the host never had a connection:
+
+```bash
+incus-compose backup export --images -d ./export
+# carry ./export and the compose file over, then
+incus-compose backup restore -d ./export
+incus-compose up --pull never
+```
+
+- The ic-healthd and ic-dns images are included only with `scope: project` for
+  them in the compose file. In the default `global` scope they belong to no
+  project and have to reach the host separately.
+- Their names carry the incus-compose version, so both hosts need the same one.
+- The `run` helper, which init containers use too, is never included.
+
+See [backup export](cli-reference/extensions/backup.md#backup-export).
+
 ## Mirrors: the middle ground
 
 Most "air-gapped" networks are really proxied: no route to Docker Hub, but a

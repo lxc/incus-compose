@@ -3,9 +3,12 @@
 incus-compose builds the services that have a `build:` block and imports the
 result into Incus as an image.
 
-A Dockerfile build needs `buildah`, `podman` or `docker` on the machine that
-runs incus-compose. A [`nix2container`](#built-in-nix2container-builder) build
-needs only `nix`.
+**Builds run on the client, not on the Incus server.** The client is the machine
+you run incus-compose on. It needs the build context and the builder, and it
+uploads the finished image to the server. The server needs no builder.
+
+A Dockerfile build needs `buildah`, `podman` or `docker` on the client. A
+[`nix2container`](#built-in-nix2container-builder) build needs only `nix`.
 
 ```yaml
 services:
@@ -36,7 +39,7 @@ The first match wins:
 
 1. `build.x-incus-compose.builder` in the compose file, see
    [Custom Builders](#custom-builders-and-nix2container)
-2. `--builder` on `build`, `up` and `run`, or its variable, such as
+2. `--builder` on `build`, `up`, `run` and `watch`, or its variable, such as
    `INCUS_COMPOSE_BUILD_BUILDER` and `INCUS_COMPOSE_UP_BUILDER`
 3. `buildah`, `podman` or `docker`, in this order, whichever is in `PATH`
 
@@ -156,23 +159,43 @@ flowchart TD
     INC -->|yes| COPY[copy cache to project]
     INC -->|no| BUILD
 
-    BUILD --> IMP["import into the cache,<br/>unless no_cache: true"]
+    BUILD --> HASH{"stored fingerprint matches?"}
+    HASH -->|yes| COPY
+    HASH -->|no| IMP["import into the cache,<br/>unless no_cache: true"]
     IMP --> COPY
     COPY --> USE
 ```
 
-| Command                       | Behavior                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `incus-compose up`            | Builds only when neither the project nor the cache has the image          |
-| `incus-compose up --build`    | Always builds, replaces the image and recreates the instances that use it |
-| `incus-compose up --no-build` | Never builds, fails if a built image is missing                           |
+| Command                       | Behavior                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `incus-compose up`            | Builds only when neither the project nor the cache has the image               |
+| `incus-compose up --build`    | Always builds; skips the upload and the recreation when the result is the same |
+| `incus-compose up --no-build` | Never builds, fails if a built image is missing                                |
 
 ## What --build recreates
 
 An instance is created from an image, so replacing the image leaves the running
-instance on the old one. `--build` therefore recreates the instances of every
-service whose image it built - including a service that only _consumes_ an image
-another service builds:
+instance on the old one. Standard Docker, Podman, and Buildah builds compare the
+image ID reported by the builder. Custom builders compare a hash of the rootfs
+tar and OCI config. A matching fingerprint skips the upload and leaves instances
+alone. An upload replaces the image and recreates the instances of every service
+using it - including a service that only _consumes_ an image another service
+builds.
+
+For standard builders, incus-compose uses the existing `SOURCE_DATE_EPOCH` or
+the newest build-input file mtime when it is unset. An empty context falls back
+to `315532800` (1980-01-01). Podman and Buildah also receive
+`--source-date-epoch` and `--rewrite-timestamp`, keeping the image ID stable.
+Timestamps older than the epoch are preserved; newer generated timestamps are
+clamped to it.
+
+These flags need Podman 5.6.0 or Buildah 1.41.0 on the client. From those
+versions on, a build whose result does not change is never uploaded again and
+recreates nothing. Older versions, such as Podman 5.4 in Debian 13, still build,
+but report a new image ID every time: each `up --build` uploads the image again
+and recreates the services using it.
+
+For example:
 
 ```yaml
 services:
@@ -328,11 +351,12 @@ build fails before invoking the builder.
 incus-compose build [SERVICE...]
 ```
 
-| Option       | Description                                                                                                                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--builder`  | Builder to use, a name or an absolute path; see [Choosing the builder](#choosing-the-builder)                                                                                             |
-| `--no-cache` | Skip the builder's layer cache and the shared image cache, like `build.no_cache: true`                                                                                                    |
-| `--pull`     | Pull policy for the images this build depends on: `always`, `missing`, `never` or `policy`. To refresh the base image, set `build.pull: true`, which the builder gets as its own `--pull` |
+| Option          | Description                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--builder`     | Builder to use, a name or an absolute path; see [Choosing the builder](#choosing-the-builder)                                                                                             |
+| `--no-cache`    | Skip the builder's layer cache and the shared image cache, like `build.no_cache: true`                                                                                                    |
+| `--pull`        | Pull policy for the images this build depends on: `always`, `missing`, `never` or `policy`. To refresh the base image, set `build.pull: true`, which the builder gets as its own `--pull` |
+| `--quiet`, `-q` | Suppress the build output. A failed build still prints its errors                                                                                                                         |
 
 ## Unsupported build options
 

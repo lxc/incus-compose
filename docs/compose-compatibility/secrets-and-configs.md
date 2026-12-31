@@ -38,6 +38,8 @@ set only one, the other is 0.
 Changing the content
 [recreates the instance](../cli-reference/up-and-down.md#when-an-instance-is-recreated)
 on the next `up`.
+[`watch`](../cli-reference/watch.md#configs-secrets-and-seeded-files) applies a
+changed file with a restart.
 
 _Since v1.0.0_. `configs` since v1.1.0.
 

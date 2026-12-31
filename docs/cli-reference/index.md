@@ -9,13 +9,14 @@ The commands are those of `docker compose`, plus a few of our own.
 
 **compose**
 
-| Page                                   | Commands                                               |
-| -------------------------------------- | ------------------------------------------------------ |
-| [Up and Down](up-and-down.md)          | `up`, `down`                                           |
-| [Lifecycle](lifecycle.md)              | `start`, `stop`, `kill`, `restart`, `pause`, `unpause` |
-| [Images](images.md)                    | `build`, `pull`                                        |
-| [Inspecting](inspect.md)               | `ls`, `ps`, `config`, `logs`, `top`, `events`, `port`  |
-| [Exec, Run and CP](exec-run-and-cp.md) | `exec`, `run`, `cp`                                    |
+| Page                                   | Commands                                                         |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| [Up and Down](up-and-down.md)          | `up`, `create`, `scale`, `down`, `rm`                            |
+| [Watch](watch.md)                      | `watch`, `up --watch`                                            |
+| [Lifecycle](lifecycle.md)              | `start`, `stop`, `kill`, `restart`, `pause`, `unpause`           |
+| [Images](images.md)                    | `build`, `pull`, `images`                                        |
+| [Inspecting](inspect.md)               | `ls`, `ps`, `volumes`, `config`, `logs`, `top`, `events`, `port` |
+| [Exec, Run and CP](exec-run-and-cp.md) | `exec`, `run`, `cp`                                              |
 
 **extensions**
 
@@ -24,7 +25,8 @@ The commands are those of `docker compose`, plus a few of our own.
 | [Extensions](extensions/index.md) | `list`, `port-forward`, `incus`, `healthd`, `dns`, `self-update` |
 | [Backup](extensions/backup.md)    | `backup`                                                         |
 
-`incus-compose version` prints the version.
+`incus-compose version` prints the version, `--short` only the number,
+`--format json` as JSON.
 
 ## Instance Lifecycle
 
@@ -36,7 +38,7 @@ stateDiagram-v2
 
     [*] --> absent
     absent --> running: up
-    absent --> stopped: up --no-start
+    absent --> stopped: create
     stopped --> running: start
     running --> stopped: stop
     running --> stopped: kill
@@ -80,13 +82,15 @@ They go before the command. Each has an
 
 **Output**
 
-| Option       | Description                                                                 |
-| ------------ | --------------------------------------------------------------------------- |
-| `--ansi`     | Colors: `never`, `always`, `auto` (default)                                 |
-| `--progress` | Progress: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_ |
-| `--debug`    | Debug logging                                                               |
-| `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                      |
-| `--workers`  | How many things to do at once (default: `4`)                                |
+| Option       | Description                                                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--ansi`     | Colors: `never`, `always`, `auto` (default)                                                                                                     |
+| `--progress` | Progress: `auto` (default), `tty`, `plain`, `json`, `quiet`. _Since v1.5.0_                                                                     |
+| `--debug`    | Debug logging                                                                                                                                   |
+| `--trace`    | Log every event too, implies `--debug`. _Since v1.2.0_                                                                                          |
+| `--dry-run`  | Print the `incus` command instead of running it. For `exec`, `cp`, `rm`, `top`, `events`, `port-forward` and `incus`; other commands do nothing |
+| `--workers`  | How many things to do at once (default: `4`)                                                                                                    |
+| `--parallel` | The same as `--workers`, as `docker compose` calls it. `-1` keeps the value of `--workers`                                                      |
 
 [`NO_COLOR`](https://no-color.org/) is respected.
 
@@ -101,7 +105,7 @@ Services are linked by `depends_on`:
 
 | Command                                                      | Named services                  | To change that   |
 | ------------------------------------------------------------ | ------------------------------- | ---------------- |
-| `up`, `run`                                                  | and the services they need      | `--no-deps`      |
+| `up`, `create`, `scale`, `run`                               | and the services they need      | `--no-deps`      |
 | `down`                                                       | and the services that need them | `--no-deps`      |
 | `start`, `stop`, `kill`, `restart`, `pause`, `unpause`, `ps` | only these                      | `--with-deps`    |
 | `pull`                                                       | only these                      | `--include-deps` |
@@ -110,19 +114,24 @@ Services are linked by `depends_on`:
 
 ## Docker Compose command parity
 
-`build`, `config`, `down`, `logs`, `ls`, `ps`, `pull`, `restart`, `start`,
-`stop` and `up` work as you know them. These are a little different:
+`build`, `config`, `create`, `down`, `images`, `logs`, `ls`, `ps`, `pull`,
+`restart`, `rm`, `scale`, `start`, `stop`, `up`, `volumes` and `watch` work as
+you know them. These are a little different:
 
-| `docker compose`     | `incus-compose`     | Difference                                                                   |
-| -------------------- | ------------------- | ---------------------------------------------------------------------------- |
-| `cp`                 | `cp`                | Files belong to the instance's user, not root.                               |
-| `events`             | `events`            | No service filter                                                            |
-| `exec`, `cp`, `port` | the same            | `--index` counts from 0                                                      |
-| `kill`               | `kill`              | Only `SIGKILL`                                                               |
-| `pause` / `unpause`  | `pause` / `unpause` | Freezes the instance                                                         |
-| `port`               | `port`              | Answers for a stopped instance too                                           |
-| `run`                | `run`               | [The command is not PID 1](exec-run-and-cp.md#how-the-exit-code-is-obtained) |
-| `top`                | `top`               | Per instance, not per process                                                |
+| `docker compose`             | `incus-compose`     | Difference                                                                     |
+| ---------------------------- | ------------------- | ------------------------------------------------------------------------------ |
+| `cp`                         | `cp`                | Files belong to the instance's user, not root. Every replica only with `--all` |
+| `events`                     | `events`            | No service filter                                                              |
+| `exec`, `cp`, `logs`, `port` | the same            | `--index` counts from 0                                                        |
+| `kill`                       | `kill`              | Only `SIGKILL`                                                                 |
+| `pause` / `unpause`          | `pause` / `unpause` | Freezes the instance                                                           |
+| `port`                       | `port`              | Answers for a stopped instance too                                             |
+| `run`                        | `run`               | [The command is not PID 1](exec-run-and-cp.md#how-the-exit-code-is-obtained)   |
+| `top`                        | `top`               | Per instance, not per process                                                  |
+
+`attach`, `bridge`, `commit`, `export`, `publish`, `push`, `stats` and `wait` do
+nothing. They print a warning and succeed, so scripts keep running. The global
+`--all-resources` and `--compatibility` are ignored with a warning.
 
 For anything else there is [`incus-compose incus`](extensions/index.md#incus),
 which runs any `incus` command in the project.

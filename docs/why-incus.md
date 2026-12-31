@@ -107,16 +107,54 @@ For that to hold:
   [per-remote files](extras.md#per-remote-pre-and-post-files) if you have any.
 - Set `name:` in the compose file if the checkout directories are named
   differently.
-- Copy local files over with [`seed`](extras.md#volume-seeding). A plain bind
-  mount only works on the machine Incus runs on.
+- Copy local files over with [`seed`](extras.md#volume-seeding) or
+  [`sync`](extras.md#volume-sync). A plain bind mount only works on the machine
+  Incus runs on.
 
-While developing,
+While developing, [`up --watch`](cli-reference/watch.md) syncs your edits into
+the running services, and
 [`port-forward`](cli-reference/extensions/index.md#port-forward) reaches a port
 you never published.
 
-### Upgrades you can undo
+### Moving a stack with its data
 
-Take a restore point first, and you have a way back:
+[`backup export`](cli-reference/extensions/backup.md#backup-export) writes the
+named volumes, and with `--images` the images, to a directory.
+[`backup restore -d`](cli-reference/extensions/backup.md#restoring-from-files)
+loads them next to the same compose file, on another server or under another
+project name.
+
+Refresh dev with production data:
+
+```bash
+incus-compose --remote prod backup export --live -d ./shop-data
+incus-compose --remote dev backup restore --down -d ./shop-data   # replaces dev's volumes
+incus-compose --remote dev up -d
+```
+
+`--live` keeps production running, and the copy is crash-consistent. Without it
+the services stop while the volumes are copied.
+
+The same two commands move a stack to a new server, reset a test environment to
+known data, hand a colleague a bug together with the data that triggers it, or
+feed your offsite backup. The files are not encrypted, so protect them like the
+data they hold.
+
+### Upgrades you can rehearse and undo
+
+Try the upgrade on a clone, next to the running original:
+
+```bash
+incus-compose backup export --live -d ./rehearsal
+incus-compose -p shop-next backup restore -d ./rehearsal
+incus-compose -p shop-next -f compose.yaml -f compose.next.yaml up -d
+```
+
+`compose.next.yaml` sets the new image tag, and other values for host ports and
+fixed addresses the original already uses. Those that come from a
+`compose.incus.yaml` go into `compose.next.incus.yaml`.
+
+Then upgrade the original, with a way back:
 
 ```bash
 incus-compose backup create --name pre-upgrade
@@ -131,7 +169,8 @@ incus-compose up -d
 
 [`backup create`](cli-reference/extensions/backup.md#backup-create) keeps its
 copies in an Incus project of their own, so `down --project` does not touch
-them. Bind mounts are not included. Keep what matters in a named volume.
+them. Neither `create` nor `export` includes bind mounts, not even seeded ones.
+Keep what matters in a named volume.
 
 ### Self-hosted applications
 
@@ -179,15 +218,20 @@ incus-compose run --rm --no-deps app npm test   # dependencies are already up
 
 ### Air-gapped environments
 
-After one `pull`, `incus-compose` itself needs no internet.
+After one `pull`, or one `backup export --images`, `incus-compose` itself needs
+no internet.
 
 ```bash
 incus-compose pull                 # while connected
 incus-compose up -d --pull never   # air-gapped: never contacts a registry
 ```
 
-`pull` also fetches `ic-healthd`, `ic-dns` and `ic-sleep`. Their tags carry the
-`incus-compose` version, so `pull` again after an update of `incus-compose`.
+To bring a stack to an air-gapped server, carry the
+[export](#moving-a-stack-with-its-data) and the compose file over. The server
+also needs `ic-healthd`, `ic-dns` and `ic-sleep`, which belong to no single
+stack. One `pull` of any project before the server goes behind the gap installs
+all three. Their tags carry the `incus-compose` version, so use the same version
+on both sides.
 
 Services with `build:` still need whatever their Dockerfile downloads.
 [Air-gapped and Proxied Installs](air-gapped.md) covers that and registry

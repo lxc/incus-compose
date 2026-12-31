@@ -14,8 +14,11 @@ which stops them.
 | Option                 | Description                                                                                                    |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `-d`, `--detach`       | Return as soon as the services are started                                                                     |
-| `--no-start`           | Create the instances only, implies `--detach`                                                                  |
+| `-w`, `--watch`        | Start the [watcher](watch.md) afterwards. Not with `--detach` or `--no-build`                                  |
+| `--no-start`           | Create the instances only, implies `--detach`. The same as [`create`](#create)                                 |
 | `--recreate`           | Recreate all instances, changed or not. Without service names also the networks and the project's own sidecars |
+| `--force-recreate`     | Like `--recreate`, but only the instances                                                                      |
+| `--no-recreate`        | Keep the instances that exist, changed or not                                                                  |
 | `--no-deps`            | Leave [linked services](index.md#linked-services) alone, and do not wait for them                              |
 | `--scale`              | Number of instances, `web=3` (repeatable)                                                                      |
 | `--remove-orphans`     | Remove instances of services that are no longer in the compose file. _Since v1.5.0_                            |
@@ -27,7 +30,7 @@ which stops them.
 | Option       | Description                                                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `--pull`     | `always` asks the registry, `missing` or `policy` (default) only for images the server does not have, `never` fails if one is missing |
-| `--build`    | [Build](../builds.md) again, and [recreate](../builds.md#what-build-recreates) the instances that use the image                       |
+| `--build`    | [Build](../builds.md) again. Nothing is uploaded or recreated when the result is the same                                             |
 | `--no-build` | Never build, fail if an image is missing                                                                                              |
 | `--builder`  | Preferred builder, a name or an absolute path                                                                                         |
 
@@ -48,6 +51,24 @@ which stops them.
 
 _Since v1.0.0_
 
+**Output**
+
+| Option                          | Description                                       |
+| ------------------------------- | ------------------------------------------------- |
+| `--timestamps`                  | Show timestamps in the logs                       |
+| `--attach`                      | Show only the logs of this service (repeatable)   |
+| `--no-attach`                   | Do not show the logs of this service (repeatable) |
+| `--no-log-prefix`               | Leave out the service name in the logs            |
+| `--quiet-pull`, `--quiet-build` | No progress for pulls or builds                   |
+| `--no-color`                    | No colors                                         |
+
+**From `docker compose`**
+
+`up` always waits and never asks, so `--wait`, `-y`/`--yes` and
+`-V`/`--renew-anon-volumes` change nothing. These are ignored with a warning:
+`--wait-timeout`, `--abort-on-container-exit`, `--abort-on-container-failure`,
+`--always-recreate-deps`, `--attach-dependencies`, `--exit-code-from`, `--menu`.
+
 ### When an instance is recreated
 
 `up` leaves an instance alone unless something about it changed:
@@ -59,14 +80,14 @@ _Since v1.0.0_
   service. When the hash differs, the instance is recreated, and until then `ps`
   shows `(config changed)`.
 
-`--recreate` recreates everything.
+`--recreate` recreates everything, `--no-recreate` nothing.
 
 The hash covers the service after interpolation, with its `x-incus` and
 `x-incus-compose` blocks, and the contents of its configs and secrets. It does
 **not** cover:
 
-- `build`, `pull_policy`, `scale`, `depends_on`, `profiles`, and `replicas`,
-  `update_config` and `rollback_config` in `deploy`
+- `build`, `develop`, `pull_policy`, `scale`, `depends_on`, `profiles`, and
+  `replicas`, `update_config` and `rollback_config` in `deploy`
 - anything outside the service: the top-level `x-incus-compose` block and the
   definitions of networks and volumes
 - where the project lives. Moving the directory recreates nothing
@@ -118,6 +139,39 @@ incus-compose never sets these keys itself.
 
 _Since v1.5.0_
 
+## create
+
+Create everything without starting it, as `up --no-start` does.
+
+```
+incus-compose create [SERVICE...]
+```
+
+It takes the options of [`up`](#up), except those for starting and logs, and
+reads the same `INCUS_COMPOSE_UP_*` variables.
+
+## scale
+
+Set the number of instances of one or more services.
+
+```
+incus-compose scale SERVICE=REPLICAS...
+```
+
+```bash
+incus-compose scale web=3 worker=2
+```
+
+This is `up --detach --scale web=3 --scale worker=2 web worker`. So it also
+recreates outdated instances of these services, and starts the services they
+need. `--no-deps` leaves those alone.
+
+The number is not stored: the next `up` goes back to the compose file.
+
+It takes `--no-deps`, `--timeout`, `--dependency-timeout`, `--no-healthd`,
+`--external-healthd`, `--no-dns` and `--allow-local-storage`, which mean the
+same as for [`up`](#up).
+
 ## down
 
 Stop and remove the instances and networks. Volumes and images stay.
@@ -140,6 +194,7 @@ incus-compose down [SERVICE...]
 | `--external-healthd` | The project uses a [healthd of your own](../healthd.md#using-your-own-healthd)                          |
 | `--no-dns`           | Leave the project's own ic-dns alone. _Since v1.4.0_                                                    |
 | `--scale`            | Number of instances, if it differs from the compose file. _Since v1.1.0_                                |
+| `--no-color`         | No colors                                                                                               |
 
 `--project` removes everything in the Incus project, including instances,
 volumes and images you added by hand. It cannot be combined with service names.
@@ -158,9 +213,27 @@ through the instance. After a plain `down` there is no instance left, so a later
 
 _Since v1.0.0_. `-v` since v1.5.2.
 
+## rm
+
+Remove stopped instances.
+
+```
+incus-compose rm [SERVICE...]
+```
+
+| Option            | Description                                              |
+| ----------------- | -------------------------------------------------------- |
+| `-f`, `--force`   | Do not ask                                               |
+| `-s`, `--stop`    | Stop running instances first, otherwise they are skipped |
+| `-v`, `--volumes` | Accepted, but does nothing                               |
+
+One-off instances of [`run`](exec-run-and-cp.md#run) are kept. With the global
+`--dry-run`, `rm` prints the `incus` commands instead of running them.
+
 ## Environment variables
 
-Every option except `up --recreate`, `down --project` and `down --volumes` can
-also be set with a variable, named `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
+Every option except `up --recreate`, `up --force-recreate`, `down --project`,
+`down --volumes`, `--no-log-prefix` and `--no-color` can also be set with a
+variable, named `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
 [Environment Variables](../environment-variables.md#cli-configuration) for the
 ones that several commands share.

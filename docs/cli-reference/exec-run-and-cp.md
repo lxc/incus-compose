@@ -26,7 +26,6 @@ incus-compose exec web ls -ln /data    # flags of the command need no escaping
 | `-d`, `--detach`  | Run in the background                                              |
 | `-T`, `--no-tty`  | Do not allocate a TTY                                              |
 | `--privileged`    | Accepted, but does nothing                                         |
-| `--dry-run`       | Print the `incus` command instead of running it                    |
 
 The instance's user is the one of the image, or
 [`user:`](../compose-compatibility/services.md#user) of the service.
@@ -46,25 +45,33 @@ incus-compose run --rm db psql -U postgres -c 'select 1'
 incus-compose run --rm web sh -c 'exit 42'; echo $?   # 42
 ```
 
-| Option                     | Description                                                  |
-| -------------------------- | ------------------------------------------------------------ |
-| `--rm`                     | Remove the instance afterwards                               |
-| `-d`, `--detach`           | Print the name of the instance and return                    |
-| `--name`                   | Name of the instance (default: `<service>-run-<8 hex>`)      |
-| `--entrypoint`             | Replace the entrypoint of the image                          |
-| `-u`, `--user` / `--group` | User and group to run as (default: the instance's)           |
-| `-w`, `--workdir`          | Working directory                                            |
-| `-e`, `--env`              | Set a variable, `KEY=VALUE` (repeatable)                     |
-| `-l`, `--label`            | Add a label, `KEY=VALUE` (repeatable)                        |
-| `-v`, `--volume`           | Mount a volume (repeatable)                                  |
-| `-p`, `--publish`          | Publish a port (repeatable)                                  |
-| `-P`, `--service-ports`    | Publish the ports of the service                             |
-| `-T`, `--no-tty`           | Do not allocate a TTY                                        |
-| `--no-deps`                | Do not start the services it depends on                      |
-| `--pull`                   | `always`, `missing` (default) or `never`                     |
-| `--build` / `--no-build`   | Build first, or never                                        |
-| `--builder`                | Preferred builder, a name or an absolute path                |
-| `--timeout`                | Timeout for creating and stopping the instance (default: 2m) |
+| Option                     | Description                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `--rm`                     | Remove the instance afterwards                                                |
+| `-d`, `--detach`           | Print the name of the instance and return                                     |
+| `--name`                   | Name of the instance (default: `<service>-run-<8 hex>`)                       |
+| `--entrypoint`             | Replace the entrypoint of the image                                           |
+| `-u`, `--user` / `--group` | User and group to run as (default: the instance's)                            |
+| `-w`, `--workdir`          | Working directory                                                             |
+| `-e`, `--env`              | Set a variable, `KEY=VALUE` (repeatable)                                      |
+| `--env-from-file`          | Set variables from a file (repeatable)                                        |
+| `-l`, `--label`            | Add a label, `KEY=VALUE` (repeatable)                                         |
+| `-v`, `--volume`           | Mount a volume (repeatable)                                                   |
+| `-p`, `--publish`          | Publish a port (repeatable)                                                   |
+| `-P`, `--service-ports`    | Publish the ports of the service                                              |
+| `-i`, `--interactive`      | Keep STDIN open, the default. `--interactive=false` closes it                 |
+| `-T`, `--no-tty`           | Do not allocate a TTY                                                         |
+| `--no-deps`                | Do not start the services it depends on                                       |
+| `--remove-orphans`         | Remove instances of services that are no longer in the compose file           |
+| `--pull`                   | `always`, `missing` (default) or `never`                                      |
+| `--build` / `--no-build`   | Build first, or never                                                         |
+| `--builder`                | Preferred builder, a name or an absolute path                                 |
+| `--timeout`                | Timeout for creating and stopping the instance (default: 2m)                  |
+| `-q`, `--quiet`            | No progress output. `--quiet-pull` and `--quiet-build` silence only that part |
+| `--no-color`               | No colors                                                                     |
+
+`--no-recreate` is accepted and changes nothing. `--cap-add`, `--cap-drop` and
+`--use-aliases` are ignored with a warning.
 
 A one-off is not one of the service's instances:
 
@@ -109,6 +116,7 @@ incus-compose cp [options] SRC_PATH|- SERVICE:DEST_PATH
 ```bash
 incus-compose cp ./nginx.conf web:/etc/nginx/nginx.conf
 incus-compose cp web:/var/log/nginx ./logs
+incus-compose cp --all ./nginx.conf web:/etc/nginx/nginx.conf   # to every replica
 ```
 
 | Option                | Description                                                        |
@@ -116,7 +124,11 @@ incus-compose cp web:/var/log/nginx ./logs
 | `--index`             | Which replica, counted from 0: `--index 1` is `web-2` (default: 0) |
 | `-a`, `--archive`     | Keep the owner of the source file                                  |
 | `-L`, `--follow-link` | Follow symlinks in the source                                      |
-| `--dry-run`           | Print the `incus` command instead of running it                    |
+| `--all`               | Copy to all instances of the service                               |
+
+`cp` uses one instance, unless you copy to a service with `--all`. That reaches
+stopped instances and one-offs of [`run`](#run) too. `--index` wins over
+`--all`.
 
 A path is inside an instance when the name before the colon is a service in the
 compose file. Everything else, such as `C:\data` or `./a:b`, is a local path.
@@ -129,7 +141,7 @@ _Since v1.3.1_
 
 ## Environment variables
 
-Every option except `--dry-run` can also be set with a variable, named
+Every option except `--no-color` can also be set with a variable, named
 `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
 [Environment Variables](../environment-variables.md#cli-configuration) for the
 ones that several commands share.

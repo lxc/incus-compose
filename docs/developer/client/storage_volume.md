@@ -9,6 +9,7 @@ created, and it can hold locks.
 | `Shifted`       | `security.shifted`, so instances with different ID maps can share it |
 | `Owner`, `User` | Who owns its root. Else the user of `ImageResource`                  |
 | `HostPath`      | Copy this local directory into it on start                           |
+| `Sync`          | Make it a mirror of `HostPath`, files gone there are deleted too     |
 | `Prefetch`      | Fill it from this path in `ImageResource` when it is created         |
 | `External`      | It has to exist, and is never deleted                                |
 | `Extensions`    | Raw Incus config, wins over what is generated                        |

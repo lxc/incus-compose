@@ -36,18 +36,37 @@ networks, volumes and sidecars as well.
 incus-compose ps [SERVICE...]
 ```
 
-| Option          | Description                                                          |
-| --------------- | -------------------------------------------------------------------- |
-| `-a`, `--all`   | Include stopped instances                                            |
-| `-q`, `--quiet` | Only the names of the instances                                      |
-| `--services`    | Only the names of the services                                       |
-| `--with-deps`   | Include [linked services](index.md#linked-services)                  |
-| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header |
+| Option          | Description                                                                  |
+| --------------- | ---------------------------------------------------------------------------- |
+| `-a`, `--all`   | Include stopped instances                                                    |
+| `-q`, `--quiet` | Only the names of the instances                                              |
+| `--services`    | Only the names of the services                                               |
+| `--status`      | Only instances with this status: `running`, `stopped`, `paused` (repeatable) |
+| `--filter`      | `status=<status>`, the same (repeatable)                                     |
+| `--orphans`     | Include instances of services that are no longer in the compose file         |
+| `--with-deps`   | Include [linked services](index.md#linked-services)                          |
+| `--no-trunc`    | Do not cut long cells to the width of the terminal                           |
+| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header         |
 
 `PORTS` lists the published ports, `0.0.0.0:49153->8888/tcp`. An instance marked
 `(config changed)` is
 [recreated by the next `up`](up-and-down.md#when-an-instance-is-recreated).
-Instances of services that are no longer in the compose file show as `<orphan>`.
+
+## volumes
+
+List the volumes the services use, as far as the server has them.
+
+```
+incus-compose volumes [SERVICE...]
+```
+
+| Option          | Description                                                          |
+| --------------- | -------------------------------------------------------------------- |
+| `--format`      | `table` (default), `compact` or `json`; `,noheader` drops the header |
+| `-q`, `--quiet` | Only names                                                           |
+
+The table has the name in the compose file, the name in Incus, the storage pool
+and who uses it.
 
 _Since v1.0.0_. `(config changed)` since v1.4.0, `PORTS`, `compact` and
 `,noheader` since v1.5.0.
@@ -60,15 +79,22 @@ Check the compose file and print it with everything merged and filled in.
 incus-compose config [SERVICE...]
 ```
 
-| Option                                                            | Description                                                                                                       |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `-q`, `--quiet`                                                   | Only check                                                                                                        |
-| `--format`                                                        | `yaml` (default) or `json`                                                                                        |
-| `-o`, `--output`                                                  | Write to a file                                                                                                   |
-| `--services`, `--volumes`, `--networks`, `--profiles`, `--images` | Print only these names, one per line                                                                              |
-| `--hash`                                                          | Print the [config hash](up-and-down.md#when-an-instance-is-recreated) of services, `a,b` or `'*'`. _Since v1.4.0_ |
-| `--environment`                                                   | Print the variables used to fill in the file                                                                      |
-| `--variables`                                                     | Print the variables the file uses, with their defaults                                                            |
+| Option                                                                        | Description                                                                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `-q`, `--quiet`                                                               | Only check                                                                                                        |
+| `--format`                                                                    | `yaml` (default) or `json`                                                                                        |
+| `-o`, `--output`                                                              | Write to a file                                                                                                   |
+| `--services`, `--volumes`, `--networks`, `--profiles`, `--images`, `--models` | Print only these names, one per line                                                                              |
+| `--hash`                                                                      | Print the [config hash](up-and-down.md#when-an-instance-is-recreated) of services, `a,b` or `'*'`. _Since v1.4.0_ |
+| `--environment`                                                               | Print the variables used to fill in the file                                                                      |
+| `--variables`                                                                 | Print the variables the file uses, with their defaults                                                            |
+| `--no-interpolate`                                                            | Leave variables such as `${TAG}` as they are                                                                      |
+| `--no-path-resolution`                                                        | Leave relative paths as they are                                                                                  |
+| `--no-env-resolution`                                                         | Do not read the `env_file` of services                                                                            |
+| `--no-normalize`                                                              | Do not normalize the model                                                                                        |
+| `--no-consistency`                                                            | Do not check that the model is consistent                                                                         |
+
+`--lock-image-digests` and `--resolve-image-digests` are ignored with a warning.
 
 _Since v1.0.0_
 
@@ -80,9 +106,15 @@ Show the output of the instances.
 incus-compose logs [SERVICE...]
 ```
 
-| Option           | Description  |
-| ---------------- | ------------ |
-| `-f`, `--follow` | Keep reading |
+| Option               | Description                                           |
+| -------------------- | ----------------------------------------------------- |
+| `-f`, `--follow`     | Keep reading                                          |
+| `-n`, `--tail`       | Only the last lines of each instance (default: `all`) |
+| `-t`, `--timestamps` | Show timestamps                                       |
+| `--index`            | Only this replica, counted from 0                     |
+| `--no-log-prefix`    | Leave out the name in front of each line              |
+| `--no-color`         | No colors                                             |
+| `--since`, `--until` | Accepted, but do nothing                              |
 
 _Since v1.0.0_
 
@@ -113,11 +145,12 @@ Show the events of the project as they happen.
 incus-compose events
 ```
 
-| Option         | Description                                                  |
-| -------------- | ------------------------------------------------------------ |
-| `-t`, `--type` | `lifecycle` (default), `logging` or `operation` (repeatable) |
-| `--format`     | `pretty` (default), `yaml` or `json`                         |
-| `--json`       | Short for `--format=json`                                    |
+| Option               | Description                                                  |
+| -------------------- | ------------------------------------------------------------ |
+| `-t`, `--type`       | `lifecycle` (default), `logging` or `operation` (repeatable) |
+| `--format`           | `pretty` (default), `yaml` or `json`                         |
+| `--json`             | Short for `--format=json`                                    |
+| `--since`, `--until` | Accepted, but do nothing                                     |
 
 ```bash
 incus-compose events --json | jq -r .action
@@ -154,7 +187,7 @@ _Since v1.3.0_
 
 ## Environment variables
 
-Every option can also be set with a variable, named
-`INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
+Every option except `--no-log-prefix` and `--no-color` can also be set with a
+variable, named `INCUS_COMPOSE_<COMMAND>_<FLAG>`. See
 [Environment Variables](../environment-variables.md#cli-configuration) for the
 ones that several commands share.
