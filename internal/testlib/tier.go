@@ -14,10 +14,12 @@ import (
 
 // The environment a stage runs in. `just test-local` and `just test-e2e` set one
 // each; `just test` sets neither, which is what makes it the middle stage.
+// `just test-e2e-detailed` sets EnvE2E and EnvE2EDetailed.
 const (
-	EnvLocal    = "INCUS_COMPOSE_TEST_LOCAL"
-	EnvE2E      = "INCUS_COMPOSE_TEST_E2E"
-	EnvExamples = "INCUS_COMPOSE_TEST_EXAMPLES"
+	EnvLocal       = "INCUS_COMPOSE_TEST_LOCAL"
+	EnvE2E         = "INCUS_COMPOSE_TEST_E2E"
+	EnvE2EDetailed = "INCUS_COMPOSE_TEST_E2E_DETAILED"
+	EnvExamples    = "INCUS_COMPOSE_TEST_EXAMPLES"
 )
 
 // SkipLocal skips a test that needs a real Incus server.
@@ -38,6 +40,18 @@ func SkipE2E(t *testing.T) {
 
 	if os.Getenv(EnvE2E) == "" {
 		t.Skip("long end-to-end test: set " + EnvE2E + "=1, or run `just test-e2e`")
+	}
+}
+
+// SkipE2EDetailed skips an end-to-end test that is too slow for every day and
+// runs before a release.
+func SkipE2EDetailed(t *testing.T) {
+	t.Helper()
+
+	SkipE2E(t)
+
+	if os.Getenv(EnvE2EDetailed) == "" {
+		t.Skip("detailed end-to-end test: set " + EnvE2EDetailed + "=1, or run `just test-e2e-detailed`")
 	}
 }
 

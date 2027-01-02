@@ -169,8 +169,9 @@ func TestImageChanged(t *testing.T) {
 	}
 }
 
-func TestE2EStaleInstancesDropOverridesAfterForcedBuild(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedStaleInstancesDropOverridesAfterForcedBuild(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
 

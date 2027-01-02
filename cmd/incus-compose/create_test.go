@@ -192,8 +192,9 @@ func TestE2EUnsupported(t *testing.T) {
 	require.Error(t, err, "up --exit-code-from must fail before it creates anything")
 }
 
-func TestE2EBuildArgAndDependencies(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBuildArgAndDependencies(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
 

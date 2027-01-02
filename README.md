@@ -1,7 +1,7 @@
 # incus-compose
 
 [![CI](https://github.com/lxc/incus-compose/actions/workflows/main-status.yml/badge.svg?branch=main)](https://github.com/lxc/incus-compose/actions/workflows/main-status.yml?query=branch%3Amain)
-[![Coverage 75%](https://img.shields.io/badge/coverage-75%25-yellow)](https://github.com/lxc/incus-compose/actions/workflows/test-e2e.yml)
+[![Coverage 75%](https://img.shields.io/badge/coverage-75%25-yellow)](https://github.com/lxc/incus-compose/actions/workflows/test-e2e-detailed.yml)
 
 A drop-in replacement for `docker compose` that runs your `compose.yaml` on
 [Incus](https://linuxcontainers.org/incus/) - with the full Incus API available

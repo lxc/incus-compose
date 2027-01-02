@@ -20,6 +20,7 @@ import (
 )
 
 func TestE2EWatch(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -141,6 +142,7 @@ secrets:
 }
 
 func TestE2EWatchSeedVolume(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -206,6 +208,7 @@ func TestE2EWatchSeedVolume(t *testing.T) {
 }
 
 func TestE2EUpWatch(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -253,6 +256,7 @@ func TestE2EUpWatch(t *testing.T) {
 }
 
 func TestE2EWatchReplicas(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -386,6 +390,7 @@ func TestE2EWatchRestartKeepsReplicas(t *testing.T) {
 }
 
 func TestE2EWatchContinuesAfterError(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -440,6 +445,7 @@ configs:
 }
 
 func TestE2EUpWatchInterrupt(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("sending os.Interrupt is not supported on Windows")
@@ -499,6 +505,7 @@ func TestE2EUpWatchInterrupt(t *testing.T) {
 }
 
 func TestE2EWatchRequiresRules(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -526,6 +533,7 @@ func TestE2EWatchRequiresRules(t *testing.T) {
 }
 
 func TestE2EUpWatchNoBuild(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -558,6 +566,7 @@ func TestE2EUpWatchNoBuild(t *testing.T) {
 }
 
 func TestE2EWatchRebuild(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 	skipIfNoBuilder(t)
 
@@ -608,8 +617,9 @@ func TestE2EWatchRebuild(t *testing.T) {
 	assert.NotEqual(t, before.Config["volatile.uuid"], after.Config["volatile.uuid"])
 }
 
-func TestE2EUpWatchRebuildNoHealthd(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedUpWatchRebuildNoHealthd(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	skipIfNoBuilder(t)
 
 	ctx := t.Context()
@@ -653,8 +663,9 @@ func TestE2EUpWatchRebuildNoHealthd(t *testing.T) {
 	require.NoError(t, pollWatchExec(watchCtx, t, pn, compose, "web", []string{"cat", "/version.txt"}, "two", 30*time.Second))
 }
 
-func TestE2EWatchRebuildUpdateConfigNoUp(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedWatchRebuildUpdateConfigNoUp(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	skipIfNoBuilder(t)
 
 	ctx := t.Context()
@@ -708,8 +719,9 @@ func TestE2EWatchRebuildUpdateConfigNoUp(t *testing.T) {
 	assert.NotContains(t, stderr.String(), "rebuilding services")
 }
 
-func TestE2EWatchRebuildScope(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedWatchRebuildScope(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	skipIfNoBuilder(t)
 
 	builder, err := exec.LookPath("podman")
@@ -813,6 +825,7 @@ func TestE2EWatchRebuildScope(t *testing.T) {
 }
 
 func TestE2EWatchRootRecreated(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -860,6 +873,7 @@ volumes:
 }
 
 func TestE2EWatchRetriesFailedRestart(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -909,6 +923,7 @@ configs:
 }
 
 func TestE2EWatchKeepsComposeDrift(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -957,8 +972,9 @@ configs:
 	require.NoError(t, pollWatchExec(ctx, t, pn, compose, "web", []string{"sh", "-c", "echo $FOO"}, "new", 30*time.Second))
 }
 
-func TestE2EWatchRebuildNoUpKeepsDNS(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedWatchRebuildNoUpKeepsDNS(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	skipIfNoBuilder(t)
 
 	ctx := t.Context()
@@ -1006,6 +1022,7 @@ func TestE2EWatchRebuildNoUpKeepsDNS(t *testing.T) {
 }
 
 func TestE2EWatchChangeDuringUp(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -1046,6 +1063,7 @@ configs:
 }
 
 func TestE2EWatchIsolatesFailedService(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	ctx := t.Context()
@@ -1090,6 +1108,7 @@ func TestE2EWatchIsolatesFailedService(t *testing.T) {
 }
 
 func TestE2EUpWatchDetach(t *testing.T) {
+	t.Parallel()
 	testlib.SkipE2E(t)
 
 	dir := testlib.WriteTempFiles(t, map[string]string{

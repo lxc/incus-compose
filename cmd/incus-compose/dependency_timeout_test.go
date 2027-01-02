@@ -9,11 +9,11 @@ import (
 	"github.com/lxc/incus-compose/internal/testlib"
 )
 
-// TestE2EDependencyTimeout pins that waiting for a dependency does not count
+// TestE2EDetailedDependencyTimeout pins that waiting for a dependency does not count
 // against --timeout: each service is healthy in time, the chain takes longer.
-func TestE2EDependencyTimeout(t *testing.T) {
+func TestE2EDetailedDependencyTimeout(t *testing.T) {
 	t.Parallel()
-	testlib.SkipE2E(t)
+	testlib.SkipE2EDetailed(t)
 
 	dir := testlib.WriteTempFiles(t, map[string]string{
 		"compose.yaml": `x-service: &service

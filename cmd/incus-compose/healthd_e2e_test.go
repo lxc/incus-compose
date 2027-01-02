@@ -185,9 +185,9 @@ services:
 	waitHealthy(t, c, "web-1")
 }
 
-// TestE2EHealthdProjectScope keeps the old topology when asked for it.
-func TestE2EHealthdProjectScope(t *testing.T) {
-	testlib.SkipE2E(t)
+// TestE2EDetailedHealthdProjectScope keeps the old topology when asked for it.
+func TestE2EDetailedHealthdProjectScope(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := t.Name()
@@ -245,10 +245,10 @@ func TestE2EHealthdProjectScope(t *testing.T) {
 	waitHealthy(t, c, "web-1")
 }
 
-// TestE2EHealthdCoexistence is the load-bearing case: a project-scoped daemon
+// TestE2EDetailedHealthdCoexistence is the load-bearing case: a project-scoped daemon
 // and the shared one must both work and neither may watch the other's project.
-func TestE2EHealthdCoexistence(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedHealthdCoexistence(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	globalPN := t.Name() + "-global"
@@ -392,10 +392,10 @@ func TestE2EHealthdDownNeedsForce(t *testing.T) {
 	assert.False(t, global, "--force must remove the shared daemon")
 }
 
-// TestE2EHealthdMigratesToGlobal covers the upgrade path: the project sidecar is
+// TestE2EDetailedHealthdMigratesToGlobal covers the upgrade path: the project sidecar is
 // removed before the project is marked, so the two never overlap.
-func TestE2EHealthdMigratesToGlobal(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedHealthdMigratesToGlobal(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := t.Name()
@@ -453,11 +453,11 @@ func instanceStatus(t *testing.T, c *client.Client, name string) string {
 	return inst.Status
 }
 
-// TestE2EPauseSurvivesHealthd is the pause worth testing: a service with a
+// TestE2EDetailedPauseSurvivesHealthd is the pause worth testing: a service with a
 // restart policy, whose healthcheck cannot pass while it is frozen. The daemon
 // must leave it alone, and pick it back up once it is resumed.
-func TestE2EPauseSurvivesHealthd(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedPauseSurvivesHealthd(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := t.Name()
@@ -490,7 +490,7 @@ func TestE2EPauseSurvivesHealthd(t *testing.T) {
 	waitHealthy(t, c, "web-1")
 }
 
-// TestE2EUpgradeNonOVNToOVN simulates a pre-v1.4 installation on an OVN host:
+// TestE2EDetailedUpgradeNonOVNToOVN simulates a pre-v1.4 installation on an OVN host:
 // a global project without features.networks. Upgrading must recreate it with
 // features.networks="true" and bring up OVN icompose0 and healthd.
 //
@@ -498,8 +498,8 @@ func TestE2EPauseSurvivesHealthd(t *testing.T) {
 // the global project and on networks named icompose0, both shared state: a
 // legacy bridge of that name in default would read as legacy to every
 // concurrent client and make their upgrades delete their own global projects.
-func TestE2EUpgradeNonOVNToOVN(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedUpgradeNonOVNToOVN(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := t.Name()

@@ -262,8 +262,8 @@ func TestE2EBackupCreateLive(t *testing.T) {
 	assert.True(t, exists, "a live backup must not stop the service")
 }
 
-func TestE2EBackupCreateNamed(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupCreateNamed(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -297,8 +297,8 @@ func TestE2EBackupCreateNamed(t *testing.T) {
 	assertNoLockFile(t, bp)
 }
 
-func TestE2EBackupCreateDuplicateName(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupCreateDuplicateName(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -350,8 +350,8 @@ func TestE2EBackupCreateDuplicateName(t *testing.T) {
 	assertNoLockFile(t, bp)
 }
 
-func TestE2EBackupCreateFailureRestartsServices(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupCreateFailureRestartsServices(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -462,8 +462,8 @@ func TestE2EBackupCreateIncremental(t *testing.T) {
 	assertBackupSnapshotExists(t, bp, pool, "ic-backup-data", entries[1].Timestamp)
 }
 
-func TestE2EBackupCreateFiltered(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupCreateFiltered(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 

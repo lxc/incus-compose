@@ -198,6 +198,7 @@ just incus <args>           # incus against the nested dev environment
 just test-local [pattern]   # Unit only, no Incus needed
 just test [pattern]         # Unit + integration. What CI runs
 just test-e2e [pattern]     # Adds the slow full-CLI tests
+just test-e2e-detailed      # Adds the slowest ones, run before a release
 just test-log [-p REGEX]    # Plain text of the newest run's log
 just cover                  # Per-package and total coverage
 

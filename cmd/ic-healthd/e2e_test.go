@@ -511,11 +511,11 @@ func TestE2EReloadKeepsWatching(t *testing.T) {
 		"a crash after a reload must still be repaired: the checker outlives the source")
 }
 
-// TestE2EDynamicScope covers the daemon started with no project list: it watches
+// TestE2EDetailedDynamicScope covers the daemon started with no project list: it watches
 // what carries the marker and leaves everything else alone.
-func TestE2EDynamicScope(t *testing.T) {
+func TestE2EDetailedDynamicScope(t *testing.T) {
 	t.Parallel()
-	testlib.SkipE2E(t)
+	testlib.SkipE2EDetailed(t)
 
 	marked := testProject(t, "healthd-scope-on-")
 	plain := testProject(t, "healthd-scope-off-")
@@ -676,12 +676,12 @@ func TestE2EStatusIsRepairedAfterAnotherWriter(t *testing.T) {
 	requireStatus(t, conn, project, name, shared.HealthStatusHealthy, 90*time.Second)
 }
 
-// TestE2ENoBounceAfterAnExternalStart covers the shape of `incus-compose
+// TestE2EDetailedNoBounceAfterAnExternalStart covers the shape of `incus-compose
 // restart`: a stop, then a start by someone else before the daemon's backoff
 // elapses, so the restart it queued must not fire.
-func TestE2ENoBounceAfterAnExternalStart(t *testing.T) {
+func TestE2EDetailedNoBounceAfterAnExternalStart(t *testing.T) {
 	t.Parallel()
-	testlib.SkipE2E(t)
+	testlib.SkipE2EDetailed(t)
 
 	c := testProject(t, "healthd-bounce-")
 	name := testContainer(t, c, "web", healthKeys(map[string]string{
@@ -713,11 +713,11 @@ func TestE2ENoBounceAfterAnExternalStart(t *testing.T) {
 	}, 45*time.Second, time.Second, "an instance that came back on its own must not be restarted again")
 }
 
-// TestE2ESchedulerHonoursAnIntentionalStop pins the inverse: `incus-compose
+// TestE2EDetailedSchedulerHonoursAnIntentionalStop pins the inverse: `incus-compose
 // stop` marks the instance, and unless-stopped must leave it alone.
-func TestE2ESchedulerHonoursAnIntentionalStop(t *testing.T) {
+func TestE2EDetailedSchedulerHonoursAnIntentionalStop(t *testing.T) {
 	t.Parallel()
-	testlib.SkipE2E(t)
+	testlib.SkipE2EDetailed(t)
 
 	c := testProject(t, "healthd-marked-")
 	name := testContainer(t, c, "web", healthKeys(map[string]string{

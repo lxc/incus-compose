@@ -141,8 +141,8 @@ func TestE2EBackupDeleteKeepLast(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestE2EBackupRestore(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupRestore(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -192,8 +192,8 @@ func TestE2EBackupRestore(t *testing.T) {
 	assert.Equal(t, "backed-up", readVolumeMarker(t, c, "vol-data"))
 }
 
-func TestE2EBackupRestoreUnknownTimestamp(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupRestoreUnknownTimestamp(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -227,8 +227,8 @@ func TestE2EBackupRestoreUnknownTimestamp(t *testing.T) {
 	assert.False(t, strings.Contains(stdout, "restore storage-volume"), "nothing should be restored")
 }
 
-func TestE2EBackupRestoreByName(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupRestoreByName(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 

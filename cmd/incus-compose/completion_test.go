@@ -13,6 +13,7 @@ import (
 // TestShellCompletion drives the request the scripts urfave/cli generates send:
 // the marker is the last argument, and stdout is all the shell is given.
 func TestShellCompletion(t *testing.T) {
+	t.Parallel()
 	compose := testlib.Fixture(t, "wordpress", "compose.yaml")
 
 	tests := []struct {

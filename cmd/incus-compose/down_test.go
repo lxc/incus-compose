@@ -338,12 +338,12 @@ networks:
 	assert.NotContains(t, err.Error(), "cannot assign a static IP")
 }
 
-// TestE2EDownProjectRevokesSidecarCerts verifies down --project revokes the
+// TestE2EDetailedDownProjectRevokesSidecarCerts verifies down --project revokes the
 // trust-store certificates of the project's own dns and healthd sidecars,
 // which the server-wide trust store would otherwise keep after the project
 // is gone.
-func TestE2EDownProjectRevokesSidecarCerts(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedDownProjectRevokesSidecarCerts(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := strings.ToLower(t.Name())

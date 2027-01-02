@@ -129,10 +129,10 @@ RUN echo "built by incus-compose"
 	require.Error(t, client.RunAction(ctx, r, client.ActionEnsure))
 }
 
-// TestE2EBuildImageEnvironment pins that environment variables from a built image
+// TestE2EDetailedBuildImageEnvironment pins that environment variables from a built image
 // reach the running container.
-func TestE2EBuildImageEnvironment(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBuildImageEnvironment(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
 	t.Parallel()
@@ -241,8 +241,8 @@ RUN echo "changed by incus-compose" > /changed
 	require.NotEqual(t, image, fingerprint(), "a changed build must replace the image")
 }
 
-func TestE2EUpPullPolicyBuild(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedUpPullPolicyBuild(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
 	t.Parallel()
@@ -313,8 +313,9 @@ func TestE2EUpPullPolicyBuild(t *testing.T) {
 	require.NotEqual(t, fresh, fingerprint("fresh"), "create must follow the policy")
 }
 
-func TestE2EUpQuietBuildWithoutBuildFlag(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedUpQuietBuildWithoutBuildFlag(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	skipIfNoBuilder(t)
 
@@ -360,8 +361,8 @@ func TestE2EUpQuietBuildWithoutBuildFlag(t *testing.T) {
 	}
 }
 
-func TestE2EUpBuildCopyChmodRecreatesOnUpload(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedUpBuildCopyChmodRecreates(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	testlib.SkipNoSourceDateEpoch(t, "podman")
 	t.Parallel()
@@ -529,6 +530,7 @@ func TestBuildCommandRejectsUnsupportedPlatform(t *testing.T) {
 }
 
 func TestBuildCommandReportsMissingBuilder(t *testing.T) {
+	t.Parallel()
 	testlib.SkipLocal(t)
 
 	ctx := t.Context()

@@ -35,6 +35,8 @@ func TestStageNames(t *testing.T) {
 		"just/test.just sets this on test-local")
 	assert.Equal(t, "INCUS_COMPOSE_TEST_E2E", testlib.EnvE2E,
 		"just/test.just sets this on test-e2e")
+	assert.Equal(t, "INCUS_COMPOSE_TEST_E2E_DETAILED", testlib.EnvE2EDetailed,
+		"just/test.just sets this on test-e2e-detailed")
 }
 
 // TestSkipLocal: a daemon test skips in the stage with no daemon, runs elsewhere.
@@ -73,6 +75,29 @@ func TestSkipE2E(t *testing.T) {
 		t.Setenv(testlib.EnvLocal, "")
 		t.Setenv(testlib.EnvE2E, "1")
 		assert.True(t, ran(t, testlib.SkipE2E))
+	})
+}
+
+// TestSkipE2EDetailed: a detailed test needs its own stage on top of the e2e one.
+func TestSkipE2EDetailed(t *testing.T) {
+	t.Setenv(testlib.EnvLocal, "")
+
+	t.Run("skips in the e2e stage", func(t *testing.T) {
+		t.Setenv(testlib.EnvE2E, "1")
+		t.Setenv(testlib.EnvE2EDetailed, "")
+		assert.False(t, ran(t, testlib.SkipE2EDetailed))
+	})
+
+	t.Run("skips without the e2e stage", func(t *testing.T) {
+		t.Setenv(testlib.EnvE2E, "")
+		t.Setenv(testlib.EnvE2EDetailed, "1")
+		assert.False(t, ran(t, testlib.SkipE2EDetailed))
+	})
+
+	t.Run("runs in the detailed stage", func(t *testing.T) {
+		t.Setenv(testlib.EnvE2E, "1")
+		t.Setenv(testlib.EnvE2EDetailed, "1")
+		assert.True(t, ran(t, testlib.SkipE2EDetailed))
 	})
 }
 

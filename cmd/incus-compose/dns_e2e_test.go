@@ -143,11 +143,11 @@ services:
 	assert.Empty(t, inst.Config["oci.dns.search"], "instance must not have search domain set when DNS is disabled")
 }
 
-// TestE2EDNSUpRecreateNoDNS pins that `up --recreate --no-dns` takes DNS down
+// TestE2EDetailedDNSUpRecreateNoDNS pins that `up --recreate --no-dns` takes DNS down
 // with the networks it deletes. Honoring --no-dns in that down would leave
 // the project-scoped sidecar on a network the recreate then cannot delete.
-func TestE2EDNSUpRecreateNoDNS(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedDNSUpRecreateNoDNS(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := strings.ToLower(t.Name())
@@ -272,12 +272,12 @@ services:
 	assert.Equal(t, pn+"."+project.DefaultDNSZoneSuffix, inst.Config["oci.dns.search"], "instance must have oci.dns.search set to default zone")
 }
 
-// TestE2EDNSPerServiceDNSOverride is the #298 reproducer: a service that adds
+// TestE2EDetailedDNSPerServiceDNSOverride is the #298 reproducer: a service that adds
 // dns: after its first up must get it on the recreate, and removing it again
 // must revert to the ic-dns default. Without the InstanceDefaults split the
 // recreate kept the ic-dns IP over the service's own dns:.
-func TestE2EDNSPerServiceDNSOverride(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedDNSPerServiceDNSOverride(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	ctx := t.Context()
 	pn := strings.ToLower(t.Name())
@@ -612,11 +612,11 @@ services:
 	require.NoError(t, err, "the one-off must resolve the web service name through ic-dns")
 }
 
-// TestE2EDNSRunOneOffNoResolver pins the failure paths: `run` still succeeds
+// TestE2EDetailedDNSRunOneOffNoResolver pins the failure paths: `run` still succeeds
 // and creates the one-off without resolver config when no ic-dns daemon
 // answers the lookup, or when DNS is disabled in the compose file.
-func TestE2EDNSRunOneOffNoResolver(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedDNSRunOneOffNoResolver(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 
 	t.Run("no daemon", func(t *testing.T) {
 		ctx := t.Context()

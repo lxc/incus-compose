@@ -119,6 +119,13 @@ test-local folder="./..." *args:
 test-e2e folder="./..." *args:
     @just test {{ folder }} "${@:2}"
 
+# Run e2e tests, plus the detailed ones that are too slow for every day.
+[env("INCUS_COMPOSE_TEST_E2E", "1")]
+[env("INCUS_COMPOSE_TEST_E2E_DETAILED", "1")]
+[env("TEST_TIMEOUT", "90m")]
+test-e2e-detailed folder="./..." *args:
+    @just test {{ folder }} "${@:2}"
+
 # Run example tests.
 [env("INCUS_COMPOSE_TEST_EXAMPLES", "1")]
 test-examples *args:
@@ -130,6 +137,7 @@ test-upgrade fixture="test/fixtures/two-services" *args:
 
 # Run all tests, includes direct incus, e2 and examples tests.
 [env("INCUS_COMPOSE_TEST_E2E", "1")]
+[env("INCUS_COMPOSE_TEST_E2E_DETAILED", "1")]
 [env("INCUS_COMPOSE_TEST_EXAMPLES", "1")]
 [env("TEST_TIMEOUT", "60m")]
 test-all *args:

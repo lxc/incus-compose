@@ -20,12 +20,12 @@ dev binary and the sidecars:
 just build
 ```
 
-| Variable                | What it does                                     |
-| ----------------------- | ------------------------------------------------ |
-| `INCUS_REMOTE`          | The Incus server all tests use                   |
-| `TEST_PROCS`            | Tests running in parallel, default 2             |
-| `TEST_TIMEOUT`          | Time for the whole run, default `20m`, E2E `60m` |
-| `INCUS_COMPOSE_WORKERS` | Resources each test handles in parallel          |
+| Variable                | What it does                                                     |
+| ----------------------- | ---------------------------------------------------------------- |
+| `INCUS_REMOTE`          | The Incus server all tests use                                   |
+| `TEST_PROCS`            | Tests running in parallel, default 2                             |
+| `TEST_TIMEOUT`          | Time for the whole run, default `20m`, E2E `60m`, detailed `90m` |
+| `INCUS_COMPOSE_WORKERS` | Resources each test handles in parallel                          |
 
 Images for tests are cached in a project of their own,
 `incus-compose-tests-cache`.
@@ -36,6 +36,7 @@ Images for tests are cached in a project of their own,
 just test-local                                    # unit tests, no Incus needed
 just test                                          # plus the integration tests, what CI runs
 just test-e2e                                      # plus the slow ones that drive the CLI
+just test-e2e-detailed                             # plus the slowest ones, run before a release
 just test ./client/ -run TestInstance -count=1     # one package, one test
 just test-log -p 'FAIL|Error:'                     # what went wrong in the last run
 ```
@@ -49,6 +50,7 @@ just test-log -p 'FAIL|Error:'                     # what went wrong in the last
 | `just test-local [pattern] [flags]`        | Unit tests                                      |
 | `just test [pattern] [flags]`              | Unit and integration tests                      |
 | `just test-e2e [pattern] [flags]`          | Unit, integration and E2E tests                 |
+| `just test-e2e-detailed [pattern] [flags]` | The same plus the detailed E2E tests            |
 | `just test-examples [flags]`               | Every project in `examples/`                    |
 | `just test-upgrade [fixture]`              | A project through older releases up to this one |
 | `just test-all [flags]`                    | Everything in every module, without gotestsum   |
@@ -153,15 +155,24 @@ the daemons without a sidecar, see
 A test says on its first line what it needs. There are no build tags, so every
 test is compiled in every run:
 
-| Tier        | First line                | Needs               | For                                         |
-| ----------- | ------------------------- | ------------------- | ------------------------------------------- |
-| Unit        |                           | Nothing             | Logic: names, config translation, arguments |
-| Integration | `testlib.SkipLocal(t)`    | Incus               | Resources. Most tests of `client/`          |
-| E2E         | `testlib.SkipE2E(t)`      | Incus and time      | The CLI from the outside                    |
-| Examples    | `testlib.SkipExamples(t)` | Incus and more time | The projects in `examples/`                 |
+| Tier        | First line                   | Needs                   | For                                         |
+| ----------- | ---------------------------- | ----------------------- | ------------------------------------------- |
+| Unit        |                              | Nothing                 | Logic: names, config translation, arguments |
+| Integration | `testlib.SkipLocal(t)`       | Incus                   | Resources. Most tests of `client/`          |
+| E2E         | `testlib.SkipE2E(t)`         | Incus and time          | The CLI from the outside                    |
+| Detailed    | `testlib.SkipE2EDetailed(t)` | Incus and a lot of time | The slowest of the E2E tests                |
+| Examples    | `testlib.SkipExamples(t)`    | Incus and more time     | The projects in `examples/`                 |
 
 `client` and `iclient` have a `skipLocal` of their own, because `testlib`
 imports `client`.
+
+Pull requests run the E2E tier. The detailed one runs before a release, and its
+tests are named `TestE2EDetailed...`. Run it yourself after a change to what it
+covers:
+
+```bash
+just test-e2e-detailed ./cmd/incus-compose -run TestE2EDetailedBackup
+```
 
 A green `just test-local` says little, since it skips everything that needs
 Incus.
@@ -173,6 +184,9 @@ Incus.
 - **`require` for what the test needs to go on, `assert` for the claims.**
 - **A project of its own.** Use `t.Name()` for the name, and `t.Cleanup` to
   delete it.
+- **Start with `t.Parallel()`.** Tests without it run one after the other, and
+  every pull request waits for them. Leave it out only for state all tests
+  share, such as the global sidecars, and say so in a comment.
 - **Test the real function,** not a copy of its logic in the test file.
 - **Leave the state of another goroutine alone.** Stop it first, then look.
 

@@ -22,7 +22,14 @@ env:
   REPORTS_DIR: reports
 
 jobs:
+  test-e2e-detailed:
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/test-e2e-detailed.yml
+
   goreleaser:
+    needs: test-e2e-detailed
     runs-on: ubuntu-latest
     permissions:
       contents: write

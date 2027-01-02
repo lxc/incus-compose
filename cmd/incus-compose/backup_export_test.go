@@ -113,8 +113,8 @@ volumes:
 	assert.Equal(t, "Stopped", instanceStatus(t, c, "other-1"), "a stopped project must stay stopped")
 }
 
-func TestE2EBackupExportRoundTrip(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupExportRoundTrip(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -214,8 +214,8 @@ func TestE2EBackupExportRoundTrip(t *testing.T) {
 	assert.False(t, exists, "--down must remove the instances")
 }
 
-func TestE2EBackupExportNamed(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupExportNamed(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -297,8 +297,8 @@ func TestE2EBackupExportFailureLeavesNoBackup(t *testing.T) {
 	assertNoLockFile(t, bp)
 }
 
-func TestE2EBackupRestoreDown(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupRestoreDown(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 	t.Parallel()
 
@@ -383,10 +383,10 @@ func TestE2EBackupRestoreDown(t *testing.T) {
 	assert.Equal(t, "backed-up", readVolumeMarker(t, projectClient(ctx, t, pn), "vol-data"))
 }
 
-// TestE2EBackupExportSidecarImage: every sidecar and helper image goes along
+// TestE2EDetailedBackupExportSidecarImage: every sidecar and helper image goes along
 // once, as the project's own only when the sidecar lives there.
-func TestE2EBackupExportSidecarImage(t *testing.T) {
-	testlib.SkipE2E(t)
+func TestE2EDetailedBackupExportSidecarImage(t *testing.T) {
+	testlib.SkipE2EDetailed(t)
 	testlib.SkipLocal(t)
 
 	for _, scope := range []string{"project", "global"} {
