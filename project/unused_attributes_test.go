@@ -161,6 +161,40 @@ services:
 	assert.NotContains(t, paths, "services.web.depends_on.cache.condition")
 }
 
+func TestUnusedAttributes_PullPolicy(t *testing.T) {
+	t.Parallel()
+
+	path := writeCompose(t, `
+services:
+  built:
+    build: .
+    pull_policy: build
+  always:
+    image: docker.io/nginx:alpine
+    pull_policy: always
+  never:
+    image: docker.io/nginx:alpine
+    pull_policy: never
+  missing:
+    image: docker.io/nginx:alpine
+    pull_policy: missing
+  if_not_present:
+    image: docker.io/nginx:alpine
+    pull_policy: if_not_present
+  refresh:
+    image: docker.io/nginx:alpine
+    pull_policy: refresh
+  daily:
+    image: docker.io/nginx:alpine
+    pull_policy: daily
+  every:
+    image: docker.io/nginx:alpine
+    pull_policy: every_12h
+`)
+	assert.ElementsMatch(t, []string{"services.daily.pull_policy", "services.every.pull_policy"},
+		findingPaths(loadWithWarnings(t, path)))
+}
+
 func TestUnusedAttributes_XExtensionsSilent(t *testing.T) {
 	t.Parallel()
 

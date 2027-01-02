@@ -23,7 +23,8 @@ type pullArgs struct {
 	IgnorePullFailures bool
 	Quiet              bool
 
-	Pull     client.PullMode
+	// Pull is the mode for all images, nil follows the pull_policy of each service.
+	Pull     *client.PullMode
 	Scale    map[string]int
 	Workers  int
 	Debug    bool
@@ -56,28 +57,25 @@ func pull(ctx context.Context, p *project.Project, c *client.Client, args pullAr
 	}
 	myResources := filterResources(p, resources, filterArgs)
 
-	var stack *client.Stack
-	if args.IgnorePullFailures {
-		stack = client.NewStack(c, client.StackWorkers(args.Workers))
-	} else {
-		stack = client.NewStack(c, client.StackWorkers(args.Workers), client.StackFailFast())
-	}
+	// Services sharing an image share the resource, the one that pulls more wins.
+	modes := map[client.Resource]client.PullMode{}
+	for service, res := range myResources {
+		mode := parsePullMode(p.Services[service].PullPolicy)
+		if args.Pull != nil {
+			mode = *args.Pull
+		}
 
-	for _, res := range myResources {
 		for _, r := range res {
-			if !args.IgnoreBuildable {
-				stack.Add(r)
-				continue
+			if args.IgnoreBuildable {
+				i, ok := r.(*client.Image)
+				if !ok || i.Config.Build != nil {
+					continue
+				}
 			}
 
-			i, ok := r.(*client.Image)
-			if !ok {
-				continue
-			}
-
-			// Ignore images with a build config.
-			if i.Config.Build == nil {
-				stack.Add(i)
+			current, ok := modes[r]
+			if !ok || mode == client.PullAlways || current == client.PullNever {
+				modes[r] = mode
 			}
 		}
 	}
@@ -87,24 +85,38 @@ func pull(ctx context.Context, p *project.Project, c *client.Client, args pullAr
 		c.LogWarn("While downloading tools", "error", err)
 	}
 
-	// Only "always" acts on the answer, and "never" may not touch the source at all.
-	if args.Pull == client.PullAlways {
-		err = refreshImages(ctx, c, stack.All(), args.Workers)
-		if err != nil {
-			return err
+	// "never" goes first, so a missing image fails before anything is pulled.
+	for _, mode := range []client.PullMode{client.PullNever, client.PullMissing, client.PullAlways} {
+		stack := client.NewStack(c, client.StackWorkers(args.Workers))
+		if !args.IgnorePullFailures {
+			stack.SetOptions(client.StackFailFast())
 		}
-	}
 
-	// The dropped images miss the store now, so this is the plain create path.
-	err = stack.ForAction(client.ActionEnsure).Run(
-		ctx,
-		client.ActionEnsure,
-		client.OptionPullMode(args.Pull),
-		client.OptionCreate(),
-	)
-	if err != nil {
-		c.LogError("Getting resources", "error", err)
-		return errLogged.Wrap(err)
+		for r, m := range modes {
+			if m == mode {
+				stack.Add(r)
+			}
+		}
+
+		// Only "always" acts on the answer, and "never" may not touch the source at all.
+		if mode == client.PullAlways {
+			err = refreshImages(ctx, c, stack.All(), args.Workers)
+			if err != nil {
+				return err
+			}
+		}
+
+		// The dropped images miss the store now, so this is the plain create path.
+		err = stack.ForAction(client.ActionEnsure).Run(
+			ctx,
+			client.ActionEnsure,
+			client.OptionPullMode(mode),
+			client.OptionCreate(),
+		)
+		if err != nil {
+			c.LogError("Getting resources", "error", err)
+			return errLogged.Wrap(err)
+		}
 	}
 
 	return nil
@@ -246,7 +258,7 @@ func newPullCommand(g *globalFlags) *cli.Command {
 				pullMode = client.PullNever
 			}
 
-			args.Pull = pullMode
+			args.Pull = &pullMode
 			args.Workers = g.Workers
 			args.Debug = g.Debug
 			args.Writer = cmd.Root().ErrWriter

@@ -90,6 +90,7 @@ func newWatchCommand(g *globalFlags) *cli.Command {
 			args.Detach = true
 			args.Watch = true
 			args.BuildDeveloped = true
+			args.PullPolicy = true
 			args.LoadOptions = buildLoadOptions(ctx, g)
 			args.Scale = scale
 			args.PullMode = parsePullMode(args.Pull)

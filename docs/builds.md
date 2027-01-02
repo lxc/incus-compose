@@ -172,6 +172,30 @@ flowchart TD
 | `incus-compose up --build`    | Always builds; skips the upload and the recreation when the result is the same |
 | `incus-compose up --no-build` | Never builds, fails if a built image is missing                                |
 
+## Build on every up
+
+`pull_policy: build` builds a service on every `up`, as if `--build` was given
+for that service only:
+
+```yaml
+services:
+  app:
+    pull_policy: build
+    build: .
+  worker:
+    build: ./worker # built only when missing
+```
+
+`create` and the first build of `watch` follow it too, `run` and `scale` do not.
+`--no-build` wins over it. Every such `up` needs a working builder, and with an
+[older Podman or Buildah](#what---build-recreates) it also recreates the service
+every time.
+
+The [other values](compose-compatibility/services.md#pull-policy) are for pulled
+images. On a service with `build:` they are ignored with a warning.
+
+_Since v1.6.0_
+
 ## What --build recreates
 
 An instance is created from an image, so replacing the image leaves the running

@@ -113,7 +113,7 @@ func run(ctx context.Context, p *project.Project, c *client.Client, args runArgs
 		WithDeps:        !args.NoDeps,
 		IgnoreBuildable: true,
 		Quiet:           args.QuietPull || args.Quiet,
-		Pull:            args.Pull,
+		Pull:            &args.Pull,
 		Workers:         args.Workers,
 		Debug:           args.Debug,
 		Writer:          args.ErrWriter,

@@ -241,6 +241,78 @@ RUN echo "changed by incus-compose" > /changed
 	require.NotEqual(t, image, fingerprint(), "a changed build must replace the image")
 }
 
+func TestE2EUpPullPolicyBuild(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	skipIfNoBuilder(t)
+	t.Parallel()
+
+	ctx := t.Context()
+	pn := t.Name()
+	suffix := time.Now().UnixNano()
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"Dockerfile": "FROM docker.io/library/busybox:glibc\nRUN echo one > /version\n",
+		"compose.yaml": fmt.Sprintf(`services:
+  fresh:
+    image: localhost/policy-fresh-%[1]d:latest
+    pull_policy: build
+    build:
+      context: .
+      no_cache: true
+  missing:
+    image: localhost/policy-missing-%[1]d:latest
+    build:
+      context: .
+      no_cache: true
+  unbuilt:
+    image: docker.io/library/busybox:glibc
+    pull_policy: build
+`, suffix),
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	run := func(args ...string) string {
+		stdout, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, append([]string{"-f", compose}, args...)...)
+		require.NoError(t, err, stdout+stderr)
+
+		return stdout + stderr
+	}
+	up := []string{"up", "--detach", "--no-start", "--no-healthd", "--no-dns"}
+
+	require.Contains(t, run(up...), "pull_policy: build needs a build section")
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+	fingerprint := func(service string) string {
+		alias, _, err := conn.GetImageAlias(ctx, c.IncusProject(), fmt.Sprintf("local/policy-%s-%d:latest", service, suffix), nil)
+		require.NoError(t, err)
+
+		return alias.Target
+	}
+
+	fresh, missing := fingerprint("fresh"), fingerprint("missing")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"),
+		[]byte("FROM docker.io/library/busybox:glibc\nRUN echo two > /version\n"), 0o600))
+
+	run(append(up, "--no-build")...)
+	require.Equal(t, fresh, fingerprint("fresh"), "--no-build must win over the policy")
+
+	run("scale", "--no-healthd", "--no-dns", "fresh=1")
+	require.Equal(t, fresh, fingerprint("fresh"), "scale must not build")
+
+	run(up...)
+	require.NotEqual(t, fresh, fingerprint("fresh"), "the policy must build again")
+	require.Equal(t, missing, fingerprint("missing"), "a service without the policy must keep its image")
+
+	fresh = fingerprint("fresh")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"),
+		[]byte("FROM docker.io/library/busybox:glibc\nRUN echo three > /version\n"), 0o600))
+	run("create", "--no-healthd", "--no-dns")
+	require.NotEqual(t, fresh, fingerprint("fresh"), "create must follow the policy")
+}
+
 func TestE2EUpQuietBuildWithoutBuildFlag(t *testing.T) {
 	testlib.SkipE2E(t)
 	testlib.SkipLocal(t)

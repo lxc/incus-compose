@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	incusApi "github.com/lxc/incus/v7/shared/api"
 	"github.com/urfave/cli/v3"
 
@@ -61,6 +62,7 @@ func newUpCommand(g *globalFlags) *cli.Command {
 				return err
 			}
 			args.Scale = scale
+			args.PullPolicy = true
 			if args.Watch && args.Detach {
 				return errors.New("--detach is incompatible with --watch")
 			}
@@ -336,11 +338,13 @@ type upArgs struct {
 	// BuildDeveloped rebuilds the services that have a develop section, like docker
 	// compose watch does and up --watch does not.
 	BuildDeveloped bool
-	Debug          bool
-	Trace          bool
-	Workers        int
-	Writer         io.Writer
-	ErrWriter      io.Writer
+	// PullPolicy follows the pull_policy of the services.
+	PullPolicy bool
+	Debug      bool
+	Trace      bool
+	Workers    int
+	Writer     io.Writer
+	ErrWriter  io.Writer
 }
 
 // upFlags is where up's flags land: Args for what up() takes as it is, the
@@ -380,7 +384,7 @@ func newUpArgs(ctx context.Context, cmd *cli.Command, g *globalFlags, f upFlags)
 
 func parsePullMode(value string) client.PullMode {
 	switch value {
-	case "always":
+	case types.PullPolicyAlways, types.PullPolicyRefresh:
 		return client.PullAlways
 	case "never":
 		return client.PullNever
@@ -450,7 +454,22 @@ func up(ctx context.Context, args upArgs) error {
 	// The services whose image is rebuilt even when one exists.
 	forced := map[string]bool{}
 	for name, service := range p.Services {
-		if service.Build != nil && (args.Build == client.BuildForce || (args.BuildDeveloped && service.Develop != nil)) {
+		buildPolicy := args.PullPolicy && service.PullPolicy == types.PullPolicyBuild
+		if service.Build == nil {
+			if buildPolicy {
+				globalClient.LogWarn("pull_policy: build needs a build section, ignoring it", "service", name)
+			}
+			continue
+		}
+
+		if args.PullPolicy && parsePullMode(service.PullPolicy) != client.PullMissing {
+			globalClient.LogWarn("Ignoring pull_policy, a service with a build section only supports build",
+				"service", name, "pull_policy", service.PullPolicy)
+		}
+
+		if args.Build == client.BuildForce ||
+			(args.BuildDeveloped && service.Develop != nil) ||
+			(buildPolicy && args.Build != client.BuildNever) {
 			forced[name] = true
 		}
 	}
@@ -565,8 +584,10 @@ func up(ctx context.Context, args upArgs) error {
 		Reverse:          recreate,
 	}
 
-	// "missing" and the legacy "policy" are the default, as is anything unknown.
-	pullMode := args.PullMode
+	pullMode := &args.PullMode
+	if args.PullPolicy && args.Pull == "policy" {
+		pullMode = nil
+	}
 
 	var progress *progressRenderer
 	if !args.Debug {
@@ -830,7 +851,7 @@ func up(ctx context.Context, args upArgs) error {
 			StartUpdated:  !args.NoStart,
 			StartOptions:  startOptions,
 			BackfillDNS:   len(dnsConfigs) > 0,
-			Pull:          pullMode,
+			Pull:          args.PullMode,
 		})
 		if err != nil {
 			return err

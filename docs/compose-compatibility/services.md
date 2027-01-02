@@ -4,7 +4,7 @@ Supported keys, with a link where there is more to say:
 
 | Topic       | Keys                                                                                                                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image       | `image`, `platform`, [`build`](../builds.md)                                                                                                                                             |
+| Image       | `image`, `platform`, [`build`](../builds.md), [`pull_policy`](#pull-policy)                                                                                                              |
 | Process     | [`command`, `entrypoint`](#entrypoint-and-command), [`user`](#user), `group_add`, `working_dir`, `privileged`, [`sysctls`](#sysctls)                                                     |
 | Environment | [`environment`, `env_file`](#environment), `secrets`, `configs`                                                                                                                          |
 | Metadata    | [`labels`](#labels), `label_file`, `container_name`, `profiles`                                                                                                                          |
@@ -25,6 +25,26 @@ _Since v1.0.0_, except:
 - v1.4.0: `pre_start`, `post_start`
 - v1.4.2: `mac_address`
 - v1.5.0: `group_add`
+- v1.6.0: `pull_policy`
+
+## Pull Policy
+
+`pull_policy` says what `up`, `create` and `watch` do about the image of a
+service:
+
+| Value                       | Behavior                                                                  |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `missing`, `if_not_present` | Pull when the server does not have the image (default)                    |
+| `always`, `refresh`         | Ask the registry every time, pull and recreate when the image has changed |
+| `never`                     | Never ask the registry, fail when the image is missing                    |
+| `build`                     | Build every time, see [Build on every up](../builds.md#build-on-every-up) |
+
+When the registry cannot be reached, `always` warns and uses the image that is
+there. `--pull` wins over `pull_policy`, unless it is `policy`. When services
+share an image, the one that pulls more wins.
+
+`daily`, `weekly` and `every_<duration>` are ignored with a warning. `run` and
+`scale` do not follow `pull_policy`, and `pull` always asks the registry.
 
 ## Labels
 

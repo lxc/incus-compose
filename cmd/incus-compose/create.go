@@ -42,6 +42,7 @@ func newCreateCommand(g *globalFlags) *cli.Command {
 			}
 			args.Scale = scale
 			args.NoStart = true
+			args.PullPolicy = true
 			return up(ctx, args)
 		},
 	}

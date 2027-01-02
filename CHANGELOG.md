@@ -11,6 +11,15 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [v1.6.0] - Unreleased
+
+### Added
+
+- `up`, `create` and `watch` follow `pull_policy`: `always`, `refresh`,
+  `missing`, `if_not_present`, `never` and `build`, which builds the service
+  again every time. `--no-build` and a `--pull` other than `policy` win over it.
+  (by @jochumdev)
+
 ## [v1.6.0-beta.2] - 2026-12-31
 
 ### Fixed

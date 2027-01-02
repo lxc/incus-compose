@@ -6,6 +6,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/schema"
 	"github.com/compose-spec/compose-go/v2/tree"
+	"github.com/compose-spec/compose-go/v2/types"
 )
 
 // supportedAttributePaths lists every compose-spec attribute path incus-compose
@@ -64,8 +65,9 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("configs", "*", "environment"),
 	tree.NewPath("configs", "*", "name"),
 
-	// Service-level scalar attributes. hostname, pull_policy, read_only,
-	// scale, stop_grace_period, stop_signal are not honored.
+	// Service-level scalar attributes. hostname, read_only, scale,
+	// stop_grace_period, stop_signal are not honored, nor are the timed
+	// values of pull_policy, see valueConditionalAttributes.
 	// env_file and label_file are resolved by compose-go into environment
 	// and labels before incus-compose sees the typed model.
 	tree.NewPath("services", "*", "command"),
@@ -92,6 +94,7 @@ var supportedAttributePaths = []tree.Path{
 	tree.NewPath("services", "*", "platform"),
 	tree.NewPath("services", "*", "privileged"),
 	tree.NewPath("services", "*", "profiles"),
+	tree.NewPath("services", "*", "pull_policy"),
 	tree.NewPath("services", "*", "restart"),
 	tree.NewPath("services", "*", "shm_size"),
 	tree.NewPath("services", "*", "sysctls"),
@@ -280,6 +283,20 @@ var valueConditionalAttributes = []loader.UnsupportedAttributePattern{
 		Detect: func(value any) bool {
 			s, _ := value.(string)
 			return s != "" && s != "service_started" && s != "service_healthy" && s != "service_completed_successfully"
+		},
+	},
+	// pull_policy: anything but the timed ones, daily, weekly and every_*.
+	{
+		Path: tree.NewPath("services", "*", "pull_policy"),
+		Detect: func(value any) bool {
+			s, _ := value.(string)
+			switch s {
+			case "", types.PullPolicyAlways, types.PullPolicyNever, types.PullPolicyMissing,
+				types.PullPolicyIfNotPresent, types.PullPolicyRefresh, types.PullPolicyBuild:
+				return false
+			}
+
+			return true
 		},
 	},
 }

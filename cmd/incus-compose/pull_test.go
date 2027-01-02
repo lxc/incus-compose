@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +87,92 @@ func TestE2EPull(t *testing.T) {
 
 // TestE2EPullWithDeps verifies that `pull <service>` copies only the named
 // service's image while `pull --with-deps <service>` also follows depends_on.
+func TestE2EUpPullPolicy(t *testing.T) {
+	testlib.SkipE2E(t)
+	testlib.SkipLocal(t)
+	t.Parallel()
+
+	ctx := t.Context()
+	pn := t.Name()
+	alias := "docker.io/library/busybox:glibc"
+	compose := filepath.Join(testlib.WriteTempFiles(t, map[string]string{"compose.yaml": ""}), "compose.yaml")
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	// One service per policy, all of them on the same image.
+	policies := func(policies ...string) {
+		content := "services:\n"
+		for i, policy := range policies {
+			content += fmt.Sprintf("  s%d:\n    image: %s\n    pull_policy: %s\n    x-incus:\n      oci.entrypoint: sh\n", i, alias, policy)
+		}
+		require.NoError(t, os.WriteFile(compose, []byte(content), 0o600))
+	}
+	// Without the cache the project is the store, so nothing here touches other tests.
+	run := func(args ...string) (string, error) {
+		stdout, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil,
+			append([]string{"-f", compose, "--image-cache="}, args...)...)
+
+		return stdout + stderr, err
+	}
+	up := []string{"up", "--detach", "--no-start", "--no-healthd", "--no-dns"}
+
+	policies("never")
+	out, err := run(up...)
+	require.Error(t, err, "never must not pull")
+	require.Contains(t, out, "pull policy is never")
+
+	policies("never", "missing")
+	out, err = run(up...)
+	require.NoError(t, err, "the service that pulls more must win: "+out)
+
+	c := projectClient(ctx, t, pn)
+	conn, err := c.Connection()
+	require.NoError(t, err)
+
+	const aged = "sha256:aged"
+	digest := func() string {
+		entry, _, err := conn.GetImageAlias(ctx, c.IncusProject(), alias, nil)
+		require.NoError(t, err)
+		img, _, err := conn.GetImage(ctx, c.IncusProject(), entry.Target, nil)
+		require.NoError(t, err)
+
+		return img.Properties["oci.digest"]
+	}
+	current := digest()
+	require.NotEmpty(t, current)
+
+	// An image whose digest is not the registry's is one the registry moved off.
+	age := func() {
+		entry, _, err := conn.GetImageAlias(ctx, c.IncusProject(), alias, nil)
+		require.NoError(t, err)
+		img, eTag, err := conn.GetImage(ctx, c.IncusProject(), entry.Target, nil)
+		require.NoError(t, err)
+		img.Properties["oci.digest"] = aged
+		require.NoError(t, conn.UpdateImage(ctx, c.IncusProject(), entry.Target, img.ImagePut, eTag))
+	}
+
+	for _, test := range []struct {
+		name     string
+		policies []string
+		args     []string
+		want     string
+	}{
+		{"missing keeps", []string{"missing"}, up, aged},
+		{"never keeps", []string{"never"}, up, aged},
+		{"the flag wins", []string{"always"}, append(slices.Clone(up), "--pull", "missing"), aged},
+		{"scale keeps", []string{"always"}, []string{"scale", "--no-healthd", "--no-dns", "s0=1"}, aged},
+		{"always pulls", []string{"always"}, up, current},
+		{"refresh pulls", []string{"refresh"}, up, current},
+		{"always wins over never", []string{"never", "always"}, up, current},
+		{"create pulls", []string{"always"}, []string{"create", "--no-healthd", "--no-dns"}, current},
+	} {
+		age()
+		policies(test.policies...)
+		out, err = run(test.args...)
+		require.NoError(t, err, test.name+": "+out)
+		require.Equal(t, test.want, digest(), test.name)
+	}
+}
+
 func TestE2EPullWithDeps(t *testing.T) {
 	t.Parallel()
 	testlib.SkipE2E(t)

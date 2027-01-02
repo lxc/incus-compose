@@ -81,6 +81,7 @@ func TestParsePullMode(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, client.PullAlways, parsePullMode("always"))
+	assert.Equal(t, client.PullAlways, parsePullMode("refresh"))
 	assert.Equal(t, client.PullNever, parsePullMode("never"))
 	assert.Equal(t, client.PullMissing, parsePullMode("missing"))
 	assert.Equal(t, client.PullMissing, parsePullMode("policy"))

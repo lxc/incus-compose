@@ -27,12 +27,12 @@ which stops them.
 
 **Images**
 
-| Option       | Description                                                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `--pull`     | `always` asks the registry, `missing` or `policy` (default) only for images the server does not have, `never` fails if one is missing |
-| `--build`    | [Build](../builds.md) again. Nothing is uploaded or recreated when the result is the same                                             |
-| `--no-build` | Never build, fail if an image is missing                                                                                              |
-| `--builder`  | Preferred builder, a name or an absolute path                                                                                         |
+| Option       | Description                                                                                                                                                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--pull`     | `always` asks the registry, `missing` only for images the server does not have, `never` fails if one is missing. `policy` (default) follows the [`pull_policy`](../compose-compatibility/services.md#pull-policy) of each service |
+| `--build`    | [Build](../builds.md) again. Nothing is uploaded or recreated when the result is the same                                                                                                                                         |
+| `--no-build` | Never build, fail if an image is missing                                                                                                                                                                                          |
+| `--builder`  | Preferred builder, a name or an absolute path                                                                                                                                                                                     |
 
 **Sidecars, network and storage**
 
