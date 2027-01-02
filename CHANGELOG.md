@@ -11,6 +11,31 @@ final version), and the beta suffix gained a dot (`beta.16`) from beta.16 onward
 for correct semver ordering. Headings below preserve each release's announced
 form.
 
+## [v1.5.4] - Unreleased
+
+### Added
+
+- `ls --empty` lists what `ls --all` does, plus projects without instances, such
+  as those `down` left empty. (by @jochumdev)
+- Debug logging of `incus-compose`, `ic-healthd` and `ic-dns` shows the Go
+  version, platform, CPU count, `GOMAXPROCS`, `GOMEMLIMIT` and `GOGC` at
+  startup. (by @jochumdev)
+
+### Changed
+
+- `ls --all` no longer lists projects without instances, such as those `down`
+  left empty, as in `docker compose ls --all`. They were listed with an empty
+  `Status` since v1.5.0; use `ls --empty` to see them. (by @jochumdev)
+- `down` without an Incus project says so and succeeds. It no longer creates the
+  project first. (by @jochumdev)
+
+### Fixed
+
+- `down SERVICE --project` is refused. It used to delete the whole project, the
+  other services and their volumes included. (by @jochumdev)
+- `down --project` after the Incus project was deleted by hand also removes the
+  dead peers it left on the shared DNS network. (by @jochumdev)
+
 ## [v1.5.3] - 2026-12-31
 
 ### Added

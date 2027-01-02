@@ -73,7 +73,7 @@ func lsInstanceStatus(inst incusApi.InstanceFull) string {
 	}
 }
 
-func buildLsEntries(projects []incusApi.Project, instances []incusApi.InstanceFull, excludeProjects []string, all bool, filters []lsNameFilter) []lsEntry {
+func buildLsEntries(projects []incusApi.Project, instances []incusApi.InstanceFull, excludeProjects []string, all, empty bool, filters []lsNameFilter) []lsEntry {
 	managed := make(map[string]map[string]int)
 
 	for _, proj := range projects {
@@ -118,7 +118,7 @@ func buildLsEntries(projects []incusApi.Project, instances []incusApi.InstanceFu
 
 	for _, name := range slices.Sorted(maps.Keys(managed)) {
 		counts := managed[name]
-		if !all && len(counts) == 0 {
+		if !empty && len(counts) == 0 {
 			continue
 		}
 
@@ -171,37 +171,53 @@ func writeLsOutput(w io.Writer, entries []lsEntry, format string, quiet, noColor
 	}
 }
 
-func newLsCommand() *cli.Command {
+func newLsCommand(g *globalFlags) *cli.Command {
+	var all bool
+	var empty bool
+	var quiet bool
+	var format string
+	var filter []string
+
 	return &cli.Command{
 		Name:     "ls",
 		Usage:    "List running compose projects",
 		Category: "compose",
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
-				Name:    "all",
-				Aliases: []string{"a"},
-				Usage:   "Show all stopped Compose projects",
-				Sources: cli.EnvVars("INCUS_COMPOSE_LS_ALL"),
+				Name:        "all",
+				Aliases:     []string{"a"},
+				Usage:       "Show all stopped Compose projects",
+				Destination: &all,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_LS_ALL"),
 			},
 			&cli.BoolFlag{
-				Name:    "quiet",
-				Aliases: []string{"q"},
-				Usage:   "Only display project names",
-				Sources: cli.EnvVars("INCUS_COMPOSE_LS_QUIET"),
+				Name:        "empty",
+				Usage:       "Like --all, and show projects without instances",
+				Destination: &empty,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_LS_EMPTY"),
+			},
+			&cli.BoolFlag{
+				Name:        "quiet",
+				Aliases:     []string{"q"},
+				Usage:       "Only display project names",
+				Destination: &quiet,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_LS_QUIET"),
 			},
 			&cli.StringFlag{
-				Name:  "format",
-				Usage: "Format the output. Values: [table | compact | json]",
-				Value: "table",
+				Name:        "format",
+				Usage:       "Format the output. Values: [table | compact | json]",
+				Value:       "table",
+				Destination: &format,
 				Action: func(_ context.Context, _ *cli.Command, v string) error {
 					return validateListFormat(v, "table", "compact", "json")
 				},
 				Sources: cli.EnvVars("INCUS_COMPOSE_LS_FORMAT"),
 			},
 			&cli.StringSliceFlag{
-				Name:    "filter",
-				Usage:   "Filter output based on conditions provided",
-				Sources: cli.EnvVars("INCUS_COMPOSE_LS_FILTER"),
+				Name:        "filter",
+				Usage:       "Filter output based on conditions provided",
+				Destination: &filter,
+				Sources:     cli.EnvVars("INCUS_COMPOSE_LS_FILTER"),
 			},
 		},
 		Before: readOnly,
@@ -210,7 +226,7 @@ func newLsCommand() *cli.Command {
 				return errors.New("ls takes no arguments")
 			}
 
-			filters, err := parseLsFilters(cmd.StringSlice("filter"))
+			filters, err := parseLsFilters(filter)
 			if err != nil {
 				return err
 			}
@@ -244,17 +260,17 @@ func newLsCommand() *cli.Command {
 
 			exclude := []string{
 				client.SanitizeProjectName(globalClient.GlobalProject()),
-				client.SanitizeProjectName(cmd.Root().String("image-cache")),
+				client.SanitizeProjectName(g.ImageCache),
 			}
 
-			entries := buildLsEntries(projects, instances, exclude, cmd.Bool("all"), filters)
+			entries := buildLsEntries(projects, instances, exclude, all || empty, empty, filters)
 
 			w := cmd.Root().Writer
 			if w == nil {
 				w = os.Stdout
 			}
 
-			return writeLsOutput(w, entries, cmd.String("format"), cmd.Bool("quiet"), noColor(ctx))
+			return writeLsOutput(w, entries, format, quiet, noColor(ctx))
 		},
 	}
 }

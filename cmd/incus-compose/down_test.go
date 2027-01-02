@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +90,7 @@ func TestDownFlags(t *testing.T) {
 				t.Setenv(k, v)
 			}
 
-			cmd := newDownCommand()
+			cmd := newDownCommand(&globalFlags{})
 			var capturedRmi string
 			var capturedVolumes bool
 			var capturedImages bool
@@ -115,13 +117,13 @@ func TestDownFlags(t *testing.T) {
 	}
 
 	t.Run("down <service> --volumes flag parsing", func(t *testing.T) {
-		cmd := newDownCommand()
+		cmd := newDownCommand(&globalFlags{})
 		var capturedVolumes bool
 		var capturedArgs []string
 
 		cmd.Action = func(ctx context.Context, c *cli.Command) error {
 			capturedVolumes = c.Bool("volumes")
-			capturedArgs = c.Args().Slice()
+			capturedArgs = c.StringArgs("service")
 			return nil
 		}
 
@@ -130,6 +132,35 @@ func TestDownFlags(t *testing.T) {
 		assert.True(t, capturedVolumes, "volumes flag should be true")
 		assert.Equal(t, []string{"app"}, capturedArgs)
 	})
+}
+
+// TestServiceArguments covers every command that documents services, since one
+// that does not declare them silently acts on the whole project.
+func TestServiceArguments(t *testing.T) {
+	t.Parallel()
+
+	tested := 0
+	err := newRootCommand().Walk(func(cmd *cli.Command) error {
+		if cmd.ArgsUsage != "[SERVICE...]" {
+			return nil
+		}
+
+		tested++
+
+		var services []string
+		cmd.Before = nil
+		cmd.Action = func(_ context.Context, c *cli.Command) error {
+			services = c.StringArgs("service")
+			return nil
+		}
+
+		require.NoError(t, cmd.Run(t.Context(), []string{cmd.Name, "web", "db"}))
+		assert.Equal(t, []string{"web", "db"}, services, cmd.Name)
+
+		return nil
+	})
+	require.NoError(t, err)
+	assert.NotZero(t, tested)
 }
 
 // TestE2EDownServiceVolumes pins that down <service> --volumes deletes the service's volumes.
@@ -425,4 +456,225 @@ func TestE2EDownUnknownService(t *testing.T) {
 
 	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "does-not-exist", "--volumes")
 	require.Error(t, err)
+}
+
+// TestE2EDownProjectWithServices verifies down --project refuses services
+// before it stops anything, as it would delete the whole project.
+func TestE2EDownProjectWithServices(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	compose := testlib.Fixture(t, "two-services", "compose.yaml")
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err := testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	conn, err := projectClient(ctx, t, testlib.ProjectName(pn)).GlobalConnection()
+	require.NoError(t, err)
+
+	incusProject := client.SanitizeProjectName(testlib.ProjectName(pn))
+
+	running := func() []string {
+		t.Helper()
+
+		instances, err := conn.GetInstances(ctx, incusProject, nil)
+		require.NoError(t, err)
+
+		names := []string{}
+		for _, inst := range instances {
+			if inst.Status == "Running" {
+				names = append(names, inst.Name)
+			}
+		}
+
+		return names
+	}
+
+	before := running()
+	require.Len(t, before, 2)
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "web1", "--project")
+	require.ErrorContains(t, err, "cannot be used with services")
+	assert.ElementsMatch(t, before, running(), "a refused down must leave the instances alone")
+}
+
+// TestE2EDownMissingProject verifies down without an Incus project succeeds,
+// says so, and does not create one.
+func TestE2EDownMissingProject(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+	compose := testlib.Fixture(t, "with-volume", "compose.yaml")
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = gc.DeleteProject(testlib.ProjectName(pn), true) })
+
+	for _, args := range [][]string{{"down"}, {"down", "--volumes"}, {"down", "--project"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			_, stderr, err := testlib.RunComposeStderr(ctx, t, pn, "", nil, append([]string{"-f", compose}, args...)...)
+			require.NoError(t, err)
+			assert.Contains(t, stderr, "The project does not exist")
+
+			_, _, err = conn.GetProject(ctx, client.SanitizeProjectName(testlib.ProjectName(pn)))
+			assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "down must not create the project: %v", err)
+		})
+	}
+}
+
+// TestE2EDownProjectGoneBridge verifies down --project removes the
+// certificates, bridge network and ACL of a project deleted by hand.
+func TestE2EDownProjectGoneBridge(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	dir := testlib.WriteTempFiles(t, map[string]string{
+		"compose.yaml": `x-incus:
+  features.networks: "false"
+
+x-incus-compose:
+  dns:
+    scope: project
+
+services:
+  web:
+    image: docker.io/library/busybox:1.37-glibc
+    restart: unless-stopped
+    x-incus:
+      oci.entrypoint: sh
+
+networks:
+  default:
+    x-incus-compose:
+      acl:
+        ingress:
+          - action: allow
+            from: 192.0.2.0/24
+`,
+	})
+	compose := filepath.Join(dir, "compose.yaml")
+	incusProject := client.SanitizeProjectName(testlib.ProjectName(pn))
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach", "--healthd-scope", "project")
+	require.NoError(t, err)
+
+	certs := func() []string {
+		list, err := conn.GetCertificates(ctx)
+		require.NoError(t, err)
+
+		names := []string{}
+		for _, cert := range list {
+			ours := cert.Name == dnsCertName(incusProject, false) || cert.Name == healthdCertName(incusProject, false)
+			// An earlier failed run may have left one of the same name.
+			if ours && !slices.Contains(names, cert.Name) {
+				names = append(names, cert.Name)
+			}
+		}
+
+		return names
+	}
+
+	require.Eventually(t, func() bool { return len(certs()) == 2 }, 90*time.Second, time.Second,
+		"the sidecar certificates never reached the trust store")
+
+	networkName := client.SanitizeNetworkName(testlib.ProjectName(pn), "ic-", "default")
+	_, _, err = conn.GetNetwork(ctx, incusApi.ProjectDefaultName, networkName)
+	require.NoError(t, err)
+	_, _, err = conn.GetNetworkACL(ctx, incusApi.ProjectDefaultName, networkName)
+	require.NoError(t, err)
+
+	require.NoError(t, gc.DeleteProject(testlib.ProjectName(pn), true))
+	require.Len(t, certs(), 2, "the certificates outlive the project")
+	_, _, err = conn.GetNetwork(ctx, incusApi.ProjectDefaultName, networkName)
+	require.NoError(t, err, "the bridge network outlives the project")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err)
+
+	assert.Empty(t, certs(), "down --project must revoke the certificates")
+	_, _, err = conn.GetNetwork(ctx, incusApi.ProjectDefaultName, networkName)
+	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the network must be gone: %v", err)
+	_, _, err = conn.GetNetworkACL(ctx, incusApi.ProjectDefaultName, networkName)
+	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the network ACL must be gone: %v", err)
+	_, _, err = conn.GetProject(ctx, incusProject)
+	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the project must stay gone: %v", err)
+}
+
+// TestE2EDownProjectGoneOVN verifies down --project removes the shared DNS
+// wiring of a project deleted by hand.
+func TestE2EDownProjectGoneOVN(t *testing.T) {
+	t.Parallel()
+	testlib.SkipE2E(t)
+
+	ctx := t.Context()
+	pn := t.Name()
+
+	gc, err := client.NewTestClient(ctx)
+	require.NoError(t, err)
+
+	conn, err := gc.Connection()
+	require.NoError(t, err)
+
+	ovn, err := gc.DetectOVN()
+	require.NoError(t, err)
+	if !ovn {
+		t.Skip("server does not support OVN networks")
+	}
+
+	compose := testlib.Fixture(t, "with-volume", "compose.yaml")
+	incusProject := client.SanitizeProjectName(testlib.ProjectName(pn))
+	aclName := client.SanitizeIncusName(testlib.ProjectName(pn)+"-dns", -1)
+
+	testlib.CleanupCompose(t, pn, "-f", compose, "down", "--project")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "up", "--detach")
+	require.NoError(t, err)
+
+	peers := func() []string {
+		list, err := conn.GetNetworkPeers(ctx, defaultGlobalProject, defaultGlobalNetwork)
+		require.NoError(t, err)
+
+		names := []string{}
+		for _, peer := range list {
+			if strings.HasPrefix(peer.Name, incusProject+"-") {
+				names = append(names, peer.Name)
+			}
+		}
+
+		return names
+	}
+
+	require.NotEmpty(t, peers())
+
+	require.NoError(t, gc.DeleteProject(testlib.ProjectName(pn), true))
+	_, _, err = conn.GetNetworkACL(ctx, defaultGlobalProject, aclName)
+	require.NoError(t, err, "the DNS ACL outlives the project")
+
+	_, err = testlib.RunCompose(ctx, t, pn, "", nil, "-f", compose, "down", "--project")
+	require.NoError(t, err)
+
+	_, _, err = conn.GetNetworkACL(ctx, defaultGlobalProject, aclName)
+	assert.True(t, incusApi.StatusErrorCheck(err, http.StatusNotFound), "the DNS ACL must be gone: %v", err)
+	assert.Empty(t, peers(), "the resolver must not keep a peer to the project")
 }
